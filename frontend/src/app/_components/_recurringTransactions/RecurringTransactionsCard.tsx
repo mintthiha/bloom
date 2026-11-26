@@ -410,6 +410,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                   if (pendingSkipRule) void handleConfirmSkip(pendingSkipRule);
                 }}
                 disabled={Boolean(skippingId)}
+                // Inline because the unlayered `* { padding: 0 }` reset in globals.css beats
+                // Tailwind's px-4, so labels wider than min-w-24 would touch the edges.
+                style={{ padding: "0 16px" }}
               >
                 {skippingId ? "Skipping..." : "Skip payments"}
               </AlertDialogAction>
