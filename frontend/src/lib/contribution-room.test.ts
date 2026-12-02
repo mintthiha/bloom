@@ -47,6 +47,10 @@ describe("calculateTfsaLifetimeRoom", () => {
     expect(calculateTfsaLifetimeRoom(1991, 2026)).toBe(109000);
   });
 
+  it("adds the $7,500 2027 limit once the new year starts", () => {
+    expect(calculateTfsaLifetimeRoom(1980, 2027)).toBe(116500);
+  });
+
   it("accumulates correctly for a mid-table birth year", () => {
     // birthYear=2000 turns 18 in 2018, accumulates 2018 through 2026
     // 5500 + 6000 + 6000 + 6000 + 6000 + 6500 + 7000 + 7000 + 7000 = 57000

@@ -1,6 +1,6 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Account, Budget, MonthlySummary } from "@/lib/api";
 import { InsightsCard } from "./InsightsCard";
 
@@ -117,5 +117,62 @@ describe("InsightsCard", () => {
     );
 
     expect(screen.getByText("All clear")).toBeInTheDocument();
+  });
+
+  describe("seasonal contribution nudges", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("leads this month's list with an urgent RRSP deadline and counts it as an action", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2027, 1, 20, 12, 0));
+
+      render(
+        <InsightsCard
+          accounts={[
+            makeAccount("chequing", "CHEQUING", 1500, "Everyday"),
+            makeAccount("rrsp", "RRSP", 4000, "Retirement"),
+          ]}
+          budgets={[]}
+          monthlySummary={makeSummary(0, 1000)}
+          previousMonthlySummary={null}
+          recurringRules={[]}
+          profile={null}
+          goals={[]}
+        />
+      );
+
+      const thisMonth = within(screen.getByRole("region", { name: "This month" }));
+      const messages = thisMonth
+        .getAllByText(/RRSP by Mar 1|No budgets set yet/)
+        .map((element) => element.textContent);
+      expect(messages).toEqual([
+        "Contribute to your RRSP by Mar 1 to deduct it on your 2026 taxes",
+        "No budgets set yet",
+      ]);
+      expect(thisMonth.getByText(/^9 days left\./)).toBeInTheDocument();
+      expect(screen.getByText("1 action")).toBeInTheDocument();
+    });
+
+    it("replaces the all-clear state with a December TFSA heads-up", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 5, 12, 0));
+
+      render(
+        <InsightsCard
+          accounts={[makeAccount("tfsa", "TFSA", 2000, "TFSA")]}
+          budgets={[]}
+          monthlySummary={makeSummary(0, 0)}
+          previousMonthlySummary={null}
+          recurringRules={[]}
+          profile={null}
+          goals={[]}
+        />
+      );
+
+      expect(screen.getByText("Your TFSA gets $7,500 of new room on Jan 1")).toBeInTheDocument();
+      expect(screen.queryByText("All clear")).not.toBeInTheDocument();
+    });
   });
 });

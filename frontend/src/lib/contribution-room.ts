@@ -20,6 +20,8 @@ const TFSA_ANNUAL_LIMITS: Record<number, number> = {
   2024: 7000,
   2025: 7000,
   2026: 7000,
+  // Indexed amount announced by the CRA in late November 2026.
+  2027: 7500,
 };
 
 /** The CRA TFSA annual contribution dollar limit for a given year, or null if not on record. */

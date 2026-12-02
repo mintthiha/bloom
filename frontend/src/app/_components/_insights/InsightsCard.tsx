@@ -13,6 +13,7 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 import { EmptyState } from "@/components/EmptyState";
 import { generateInsights, InsightItem, InsightSeverity } from "./insights";
 import { buildMoneyLadder } from "./money-ladder";
+import { buildContributionSeasonNudges } from "./contribution-season";
 import { MoneyLadderSection } from "./MoneyLadderSection";
 
 type Props = {
@@ -78,7 +79,8 @@ function InsightRow({ item, index }: { item: InsightItem; index: number }) {
 
 /**
  * "Your Next Moves" card: the money ladder (where the next dollar should go) on top, then up to
- * 3 action items for this month (budgets, overdue bills, savings rate).
+ * 3 action items for this month (budgets, overdue bills, savings rate) plus any seasonal
+ * TFSA/FHSA/RRSP deadline nudges.
  */
 export function InsightsCard({
   accounts,
@@ -102,9 +104,18 @@ export function InsightsCard({
     [accounts, monthlySummary, previousMonthlySummary, profile, goals]
   );
 
+  // Seasonal deadline nudges sit alongside the monthly housekeeping rather than inside its
+  // 3-item cap, so an RRSP deadline is never crowded out by a budget warning. Warnings lead.
   const insights = useMemo(
-    () => generateInsights({ budgets, monthlySummary, recurringRules }),
-    [budgets, monthlySummary, recurringRules]
+    () =>
+      [
+        ...generateInsights({ budgets, monthlySummary, recurringRules }),
+        ...buildContributionSeasonNudges({ accounts, profile, now: new Date() }),
+      ].sort(
+        (first, second) =>
+          Number(second.severity === "warning") - Number(first.severity === "warning")
+      ),
+    [budgets, monthlySummary, recurringRules, accounts, profile]
   );
 
   const warningCount = insights.filter((i) => i.severity === "warning").length;
