@@ -43,14 +43,13 @@ export function CollapsibleFormSection({ title, open, onToggle, children }: Prop
         type="button"
         onClick={onToggle}
         aria-expanded={open}
+        className="recurring-section-toggle"
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           width: "100%",
           padding: "12px 14px",
-          background: "var(--surface-2)",
-          border: "1px solid var(--border)",
           borderRadius: "10px",
           cursor: "pointer",
           color: "var(--text-primary)",

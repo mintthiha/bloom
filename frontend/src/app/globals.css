@@ -1525,6 +1525,81 @@ body::before {
 }
 
 /*
+ * Recurring Transactions card. "Apply due" is neutral when nothing is due and a filled amber
+ * call to action (`.is-due`) when something is. Hover lifts the neutral state onto the next
+ * surface and brightens the amber one; every button dips on press.
+ */
+.recurring-apply-due-button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 8px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    filter 0.15s ease,
+    transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.recurring-apply-due-button:not(:disabled):hover {
+  background: var(--surface-3);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.recurring-apply-due-button.is-due {
+  background: var(--brand-accent);
+  border-color: transparent;
+  color: #000;
+}
+.recurring-apply-due-button.is-due:not(:disabled):hover {
+  background: var(--brand-accent);
+  border-color: transparent;
+  color: #000;
+  filter: brightness(1.08);
+}
+
+/* "Skip missed" on a due rule: amber outline at rest that fills with a faint amber tint on hover. */
+.recurring-skip-button {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--brand-accent) 45%, transparent);
+  color: var(--brand-accent-text);
+  border-radius: 8px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.recurring-skip-button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--brand-accent) 75%, transparent);
+  background: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+}
+
+/* "New recurring rule" / "Edit recurring rule" section header that expands the form. */
+.recurring-section-toggle {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.recurring-section-toggle:hover {
+  background: var(--surface-3);
+  border-color: var(--border-hover);
+}
+
+.recurring-apply-due-button:not(:disabled):active,
+.recurring-skip-button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recurring-apply-due-button:not(:disabled):active,
+  .recurring-skip-button:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/*
  * Small controls on touch screens: grows the tappable area to at least 44×44px (Apple/WCAG AAA
  * guidance) without changing the drawn size, so dense rows like the mobile header still fit.
  * Not used on tight swatch grids, where a larger hit area would steal taps from the neighbour.

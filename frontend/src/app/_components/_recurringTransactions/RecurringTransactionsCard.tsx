@@ -323,12 +323,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
         type="button"
         onClick={handleApplyDue}
         disabled={applying}
+        className={`recurring-apply-due-button${dueCount > 0 ? " is-due" : ""}`}
         style={{
           padding: "8px 12px",
-          background: dueCount > 0 ? "var(--brand-accent)" : "var(--surface-2)",
-          color: dueCount > 0 ? "#000" : "var(--text-secondary)",
-          border: dueCount > 0 ? "none" : "1px solid var(--border)",
-          borderRadius: "8px",
           cursor: applying ? "not-allowed" : "pointer",
           opacity: applying ? 0.45 : 1,
           fontWeight: 700,
@@ -469,12 +466,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                 <button
                   type="button"
                   onClick={resetForm}
+                  className="rule-edit-button"
                   style={{
                     padding: "8px 12px",
-                    border: "1px solid var(--border)",
-                    background: "transparent",
-                    color: "var(--text-secondary)",
-                    borderRadius: "8px",
                     fontSize: "12px",
                     cursor: "pointer",
                   }}
@@ -937,17 +931,12 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                       {dueStatus.isDue && (
                         <button
                           type="button"
-                          className="press"
+                          className="recurring-skip-button"
                           onClick={() => setPendingSkipRule(rule)}
                           disabled={skippingId === rule.id || applying}
                           title="Move past the missed payments without recording them"
                           style={{
                             padding: "8px 12px",
-                            border:
-                              "1px solid color-mix(in srgb, var(--brand-accent) 45%, transparent)",
-                            background: "transparent",
-                            color: DUE_COLOR,
-                            borderRadius: "8px",
                             fontSize: "12px",
                             fontWeight: 600,
                             cursor: skippingId === rule.id || applying ? "not-allowed" : "pointer",
@@ -964,12 +953,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                           Boolean(editingRuleId && editingRuleId !== rule.id) ||
                           togglingId === rule.id
                         }
+                        className="rule-edit-button"
                         style={{
                           padding: "8px 12px",
-                          border: "1px solid var(--border)",
-                          background: "transparent",
-                          color: "var(--text-secondary)",
-                          borderRadius: "8px",
                           fontSize: "12px",
                           cursor:
                             Boolean(editingRuleId && editingRuleId !== rule.id) ||
@@ -989,12 +975,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                         type="button"
                         onClick={() => handleToggle(rule)}
                         disabled={togglingId === rule.id}
+                        className="rule-edit-button"
                         style={{
                           padding: "8px 12px",
-                          border: "1px solid var(--border)",
-                          background: "transparent",
-                          color: "var(--text-secondary)",
-                          borderRadius: "8px",
                           fontSize: "12px",
                           cursor: togglingId === rule.id ? "not-allowed" : "pointer",
                           opacity: togglingId === rule.id ? 0.45 : 1,
@@ -1006,12 +989,9 @@ export function RecurringTransactionsCard({ rules, accounts, onChanged }: Props)
                         type="button"
                         onClick={() => setPendingDeleteRule(rule)}
                         disabled={deletingId === rule.id}
+                        className="transaction-delete-button"
                         style={{
                           padding: "8px 12px",
-                          border: "1px solid #f8717130",
-                          background: "transparent",
-                          color: "var(--negative-soft)",
-                          borderRadius: "8px",
                           fontSize: "12px",
                           cursor: deletingId === rule.id ? "not-allowed" : "pointer",
                           opacity: deletingId === rule.id ? 0.45 : 1,
