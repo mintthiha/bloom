@@ -7,6 +7,7 @@ import { ACCOUNT_TYPE_META } from "@/lib/constants/account";
 import { calculateGoalPace, formatTargetDate } from "@/lib/goal-pace";
 import { resolveSavingsGoalAppearance } from "@/lib/savings-goal-appearance";
 import { toProgressScale } from "@/lib/progress-scale";
+import { FhsaDownPaymentPlan } from "./FhsaDownPaymentPlan";
 
 type GoalCardProps = {
   goal: SavingsGoal;
@@ -203,6 +204,11 @@ export function GoalCard({ goal, onEdit, onDelete }: GoalCardProps) {
         >
           {pace.summary}
         </p>
+
+        {goal.accountType === "FHSA" &&
+          (pace.status === "ON_SCHEDULE" || pace.status === "DUE_SOON") && (
+            <FhsaDownPaymentPlan goal={goal} remainingAmount={pace.remainingAmount} />
+          )}
 
         {goal.note && (
           <p
