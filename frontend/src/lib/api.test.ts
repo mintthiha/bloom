@@ -58,6 +58,12 @@ describe("api request handling", () => {
     await expect(api.listAccounts()).rejects.toThrow(GENERIC_FAILURE_MESSAGE);
   });
 
+  it("resolves with null when the server answers with JSON null, as it does for a user with no profile", async () => {
+    fetchMock.mockResolvedValue(new Response("null", { status: 200 }));
+
+    await expect(api.getProfile()).resolves.toBeNull();
+  });
+
   it("throws a generic message when a successful response is not JSON", async () => {
     fetchMock.mockResolvedValue(new Response("<html></html>", { status: 200 }));
 

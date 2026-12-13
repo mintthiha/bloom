@@ -58,7 +58,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await res.text();
   const body = parseJsonOrNull(text);
   if (!res.ok) throw new Error(getFailedRequestMessage(res.status, body));
-  if (body === null && text.trim()) throw new Error(GENERIC_FAILURE_MESSAGE);
+  // A literal JSON null is a real answer (e.g. a user with no profile yet), not an unparseable body.
+  const isUnparseableBody = body === null && text.trim() !== "" && text.trim() !== "null";
+  if (isUnparseableBody) throw new Error(GENERIC_FAILURE_MESSAGE);
   return body as T;
 }
 
