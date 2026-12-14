@@ -1,6 +1,6 @@
 // Account lifecycle: list, create, read, rename, appearance, freeze/unfreeze, delete/restore.
 // Split out of accountService.ts, which re-exports its public API.
-import { AccountType } from "@prisma/client";
+import { AccountType, TransactionType } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { AppError } from "../../middleware/errorHandler";
 import prisma from "../../lib/prisma";
@@ -162,6 +162,8 @@ export async function unfreezeAccount(userId: string, id: string) {
  * still-live transactions (recoverable via restoreAccount). The shared timestamp
  * lets the restore re-attach exactly the transactions this call removed, leaving
  * any the user had already deleted individually untouched.
+ * A transfer is stored as one transaction per account, and the other account keeps its side:
+ * removing it would put the transferred money back the next time that balance is replayed.
  * Throws 404 if the account does not exist or is already deleted.
  */
 export async function deleteAccount(userId: string, id: string) {
@@ -171,7 +173,16 @@ export async function deleteAccount(userId: string, id: string) {
     prisma.transaction.updateMany({
       where: {
         deletedAt: null,
-        OR: [{ fromAccountId: id }, { toAccountId: id }],
+        OR: [
+          {
+            fromAccountId: id,
+            type: { in: [TransactionType.WITHDRAWAL, TransactionType.TRANSFER_OUT] },
+          },
+          {
+            toAccountId: id,
+            type: { in: [TransactionType.DEPOSIT, TransactionType.TRANSFER_IN] },
+          },
+        ],
       },
       data: { deletedAt },
     }),

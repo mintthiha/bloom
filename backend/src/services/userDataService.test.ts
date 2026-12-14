@@ -231,6 +231,27 @@ describe("userDataService", () => {
       }
     });
 
+    it("covers every table in the schema that belongs to a user", async () => {
+      const { Prisma } = await import("@prisma/client");
+      const { deleteAllUserData } = await import("./userDataService");
+      prismaMock.$transaction.mockResolvedValue([]);
+      // Removed along with the CredentialUser row they cascade from.
+      const cascadedTables = ["RememberToken"];
+      const userTables = Prisma.dmmf.datamodel.models
+        .filter((model) => model.fields.some((field) => field.name === "userId"))
+        .map((model) => model.name)
+        .filter((table) => !cascadedTables.includes(table));
+
+      await deleteAllUserData("u-1");
+
+      const statements = prismaMock.$executeRaw.mock.calls.map((call) => String(call[0]));
+      const missedTables = userTables.filter(
+        (table) => !statements.some((statement) => statement.includes(`DELETE FROM "${table}"`))
+      );
+      expect(userTables.length).toBeGreaterThan(0);
+      expect(missedTables).toEqual([]);
+    });
+
     it("removes the account rows before the accounts they hang off", async () => {
       const { deleteAllUserData } = await import("./userDataService");
       prismaMock.$executeRaw.mockImplementation((...args: unknown[]) => String(args[0]));

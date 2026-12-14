@@ -442,6 +442,27 @@ describe("deleteAccount", () => {
       })
     );
   });
+
+  it("leaves the other account's side of a transfer in place", async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([makeAccountRow()]);
+    prismaMock.transaction.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.account.update.mockResolvedValueOnce({});
+
+    await deleteAccount("u-1", "a-1");
+
+    // Both sides of a transfer name both accounts, so only the type says whose side a row is.
+    expect(prismaMock.transaction.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          deletedAt: null,
+          OR: [
+            { fromAccountId: "a-1", type: { in: ["WITHDRAWAL", "TRANSFER_OUT"] } },
+            { toAccountId: "a-1", type: { in: ["DEPOSIT", "TRANSFER_IN"] } },
+          ],
+        },
+      })
+    );
+  });
 });
 
 describe("restoreAccount", () => {

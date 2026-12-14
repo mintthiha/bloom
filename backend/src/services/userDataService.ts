@@ -360,6 +360,7 @@ export async function deleteAllUserData(userId: string): Promise<void> {
     prisma.$executeRaw`DELETE FROM "Category" WHERE "userId" = ${userId}`,
     prisma.$executeRaw`DELETE FROM "ActivityLog" WHERE "userId" = ${userId}`,
     prisma.$executeRaw`DELETE FROM "ChatMessage" WHERE "userId" = ${userId}`,
+    prisma.$executeRaw`DELETE FROM "MonthlyReview" WHERE "userId" = ${userId}`,
     prisma.$executeRaw`DELETE FROM "PlaidItem" WHERE "userId" = ${userId}`,
     prisma.$executeRaw`DELETE FROM "Account" WHERE "userId" = ${userId}`,
     prisma.$executeRaw`DELETE FROM "Profile" WHERE "userId" = ${userId}`,
