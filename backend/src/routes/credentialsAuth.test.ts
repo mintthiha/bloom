@@ -25,6 +25,34 @@ describe("credentials-auth routes", () => {
     serviceMock.revokeRememberToken.mockReset();
   });
 
+  describe("POST /register", () => {
+    it("creates the account with a trimmed, lowercased email", async () => {
+      serviceMock.registerUser.mockResolvedValue({ id: "user-1", email: "jane@example.com" });
+
+      const response = await request(app)
+        .post("/api/credentials-auth/register")
+        .set("X-Internal-Secret", INTERNAL_SECRET)
+        .send({ email: " Jane@Example.com ", password: "correct-password" });
+
+      expect(response.status).toBe(201);
+      expect(serviceMock.registerUser).toHaveBeenCalledWith("jane@example.com", "correct-password");
+    });
+
+    it.each(["not-an-email", "jane@", "@example.com", "jane@example", "jane doe@example.com"])(
+      "rejects %s, which is not an email address",
+      async (email) => {
+        const response = await request(app)
+          .post("/api/credentials-auth/register")
+          .set("X-Internal-Secret", INTERNAL_SECRET)
+          .send({ email, password: "correct-password" });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("Enter a valid email address");
+        expect(serviceMock.registerUser).not.toHaveBeenCalled();
+      }
+    );
+  });
+
   describe("POST /remember/issue", () => {
     it("returns 200 with the issued token on valid credentials", async () => {
       const expiresAt = new Date();

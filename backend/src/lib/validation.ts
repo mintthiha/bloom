@@ -17,6 +17,9 @@ function sanitizeStringValue(value: string, collapseWhitespace = true) {
   return collapseWhitespace ? normalized.replace(/\s+/g, " ") : normalized;
 }
 
+/** Catches typos and non-addresses; only a message sent to the address could prove it exists. */
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function requireObject(value: unknown, message = "Request body must be an object") {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new AppError(400, message);

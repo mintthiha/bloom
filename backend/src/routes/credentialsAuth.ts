@@ -1,6 +1,5 @@
 import { Router, Request, Response, NextFunction } from "express";
-import { requireString } from "../lib/validation";
-import { requireObject } from "../lib/validation";
+import { EMAIL_PATTERN, requireObject, requireString } from "../lib/validation";
 import * as credentialsAuthService from "../services/credentialsAuthService";
 import * as demoService from "../services/demoService";
 import {
@@ -17,7 +16,7 @@ const failedSignInLimiter = createFailedSignInLimiter();
 /**
  * Creates a new email/password account.
  * Body: { email: string; password: string }
- * Returns 201 { id, email } or 409 when the email is already taken.
+ * Returns 201 { id, email }, 400 when the email is not an address, or 409 when it is already taken.
  */
 router.post(
   "/register",
@@ -25,7 +24,11 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = requireObject(req.body);
-      const email = requireString(body.email, "email", { max: 254 }).toLowerCase().trim();
+      const email = requireString(body.email, "email", {
+        max: 254,
+        pattern: EMAIL_PATTERN,
+        patternMessage: "Enter a valid email address",
+      }).toLowerCase();
       const password = requireString(body.password, "password", { min: 8, max: 128 });
       const user = await credentialsAuthService.registerUser(email, password);
       res.status(201).json(user);

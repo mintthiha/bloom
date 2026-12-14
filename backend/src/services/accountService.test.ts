@@ -679,6 +679,35 @@ describe("deleteTransaction", () => {
   });
 });
 
+describe("a transfer whose other account was deleted", () => {
+  const otherAccountDeletedError = {
+    statusCode: 400,
+    message: "This transfer can't be changed because its other account was deleted",
+  };
+
+  beforeEach(() => {
+    const remainingSide = makeTxnRow({ type: "TRANSFER_OUT", transferGroupId: "g-1" });
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([makeAccountRow()])
+      .mockResolvedValueOnce([remainingSide])
+      .mockResolvedValueOnce([remainingSide]);
+  });
+
+  it("cannot be edited, and the error says why", async () => {
+    await expect(updateTransaction("u-1", "a-1", "t-1", { amount: 75 })).rejects.toMatchObject(
+      otherAccountDeletedError
+    );
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("cannot be deleted, and the error says why", async () => {
+    await expect(deleteTransaction("u-1", "a-1", "t-1")).rejects.toMatchObject(
+      otherAccountDeletedError
+    );
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+});
+
 describe("restoreTransaction", () => {
   it("throws 404 when the transaction is not visible from the account", async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([makeAccountRow()]).mockResolvedValueOnce([]);

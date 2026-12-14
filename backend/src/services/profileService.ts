@@ -1,3 +1,4 @@
+import { EMAIL_PATTERN } from "../lib/validation";
 import { AppError } from "../middleware/errorHandler";
 import prisma from "../lib/prisma";
 import type {
@@ -182,7 +183,7 @@ export async function upsertProfile(userId: string, input: ProfileInput) {
   if (email.length > 254) {
     throw new AppError(400, "Email must be at most 254 characters");
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!EMAIL_PATTERN.test(email)) {
     throw new AppError(400, "Email is invalid");
   }
 

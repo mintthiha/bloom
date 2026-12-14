@@ -29,6 +29,10 @@ import type {
 } from "./accountRecords";
 import { getAccount } from "./accountLifecycle";
 
+/** Deleting an account keeps the other side of its transfers, which then can't change on its own. */
+const ONE_SIDED_TRANSFER_MESSAGE =
+  "This transfer can't be changed because its other account was deleted";
+
 /**
  * Retrieves all transactions associated with an account, ordered by most recent first.
  * Includes both sent and received transactions.
@@ -314,7 +318,7 @@ export async function updateTransaction(
       transaction.transferGroupId
     );
     if (linkedTransactions.length !== 2) {
-      throw new AppError(400, "Transfer records are incomplete");
+      throw new AppError(400, ONE_SIDED_TRANSFER_MESSAGE);
     }
 
     const affectedAccountIds = Array.from(
@@ -470,7 +474,7 @@ export async function deleteTransaction(userId: string, accountId: string, trans
       transaction.transferGroupId
     );
     if (linkedTransactions.length !== 2) {
-      throw new AppError(400, "Transfer records are incomplete");
+      throw new AppError(400, ONE_SIDED_TRANSFER_MESSAGE);
     }
 
     const affectedAccountIds = Array.from(
