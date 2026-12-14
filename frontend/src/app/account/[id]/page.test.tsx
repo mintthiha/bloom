@@ -1,8 +1,8 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { Suspense } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountPage from "./page";
-import type { Account } from "@/lib/api";
+import type { Account, Transaction } from "@/lib/api";
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: {
@@ -41,7 +41,11 @@ vi.mock("./_components/_accountAnalytics/AccountAnalytics", () => ({
   AccountAnalytics: () => <div data-testid="analytics" />,
 }));
 vi.mock("./_components/_newTransaction/NewTransactionForm", () => ({
-  NewTransactionForm: () => <div data-testid="new-transaction-form" />,
+  NewTransactionForm: (props: { onImportSuccess: () => void }) => (
+    <div data-testid="new-transaction-form">
+      <button onClick={props.onImportSuccess}>finish-import</button>
+    </div>
+  ),
 }));
 vi.mock("./_components/_newTransaction/LinkedAccountNotice", () => ({
   LinkedAccountNotice: () => <div data-testid="linked-notice" />,
@@ -54,12 +58,16 @@ vi.mock("./_components/_creditCardPanels/CreditCardPanels", () => ({
 }));
 vi.mock("./_components/_accountTransactions/TransactionHistory", () => ({
   TransactionHistory: (props: {
+    txns: Transaction[];
     onEditingTransactionAmountChange: (v: string) => void;
     onSaveTransaction: (id: string) => void;
   }) => (
     <div data-testid="transaction-history">
       <button onClick={() => props.onEditingTransactionAmountChange("50")}>set-amount</button>
       <button onClick={() => props.onSaveTransaction("t-1")}>save-txn</button>
+      {props.txns.map((transaction) => (
+        <p key={transaction.id}>{transaction.description}</p>
+      ))}
     </div>
   ),
 }));
@@ -85,6 +93,48 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
     updatedAt: "2026-01-01T00:00:00.000Z",
     ...overrides,
   };
+}
+
+/** Builds a Transaction fixture. */
+function makeTransaction(overrides: Partial<Transaction> = {}): Transaction {
+  return {
+    id: "t-1",
+    type: "DEPOSIT",
+    amount: 10,
+    balanceAfter: 10,
+    description: "Imported in January",
+    merchant: null,
+    category: null,
+    effectiveAt: "2026-01-15T00:00:00.000Z",
+    createdAt: "2026-01-15T00:00:00.000Z",
+    fromAccountId: null,
+    toAccountId: "a-1",
+    splits: [],
+    ...overrides,
+  } as Transaction;
+}
+
+/**
+ * Finishes an import while the reply for the previous "this month" view is held back, and returns
+ * the controls for that late reply once the imported transactions are on screen.
+ */
+async function importWhileMonthViewIsLoading() {
+  renderPage();
+  await screen.findByTestId("transaction-history");
+
+  let resolveMonthView!: (transactions: Transaction[]) => void;
+  let rejectMonthView!: (error: Error) => void;
+  const monthViewReply = new Promise<Transaction[]>((resolve, reject) => {
+    resolveMonthView = resolve;
+    rejectMonthView = reject;
+  });
+  apiMock.getTransactions.mockImplementation((_id: string, query?: { start?: string }) =>
+    query?.start ? monthViewReply : Promise.resolve([makeTransaction()])
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "finish-import" }));
+  expect(await screen.findByText("Imported in January")).toBeInTheDocument();
+  return { resolveMonthView, rejectMonthView };
 }
 
 /**
@@ -181,5 +231,22 @@ describe("AccountPage", () => {
       )
     );
     expect(toast.success).toHaveBeenCalledWith("Transaction updated");
+  });
+
+  it("keeps imported transactions listed when the previous view's reply arrives last", async () => {
+    const { resolveMonthView } = await importWhileMonthViewIsLoading();
+
+    await act(async () => resolveMonthView([]));
+
+    expect(screen.getByText("Imported in January")).toBeInTheDocument();
+  });
+
+  it("ignores a failure from a request that a newer one has replaced", async () => {
+    const { rejectMonthView } = await importWhileMonthViewIsLoading();
+
+    await act(async () => rejectMonthView(new Error("Request timed out")));
+
+    expect(screen.queryByText("Request timed out")).not.toBeInTheDocument();
+    expect(screen.getByText("Imported in January")).toBeInTheDocument();
   });
 });

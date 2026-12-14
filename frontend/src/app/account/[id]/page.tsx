@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, use, useMemo } from "react";
+import { useState, useEffect, useCallback, use, useMemo, useRef } from "react";
 import { api, Account, DateRangeQuery, Profile, Transaction } from "@/lib/api";
 import { BackToHome } from "@/components/BackToHome";
 import { ServiceErrorPage } from "@/components/ServiceErrorPage";
@@ -63,6 +63,8 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
     getPresetDateRange("this-month")
   );
   const [timeZone, setTimeZone] = useState("UTC");
+  /** Increments per refresh so a slow reply for an earlier filter can't overwrite a newer one. */
+  const refreshGenerationRef = useRef(0);
 
   const transactionQuery: DateRangeQuery & {
     type?: Transaction["type"];
@@ -94,7 +96,10 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
     setTimeZone(getBrowserTimeZone());
   }, []);
 
+  /** Reloads the account, its filtered history, and the profile, unless a newer refresh replaces it. */
   const refresh = useCallback(async () => {
+    refreshGenerationRef.current += 1;
+    const refreshGeneration = refreshGenerationRef.current;
     try {
       const [acc, transactions, allAccounts, userProfile] = await Promise.all([
         api.getAccount(id),
@@ -102,6 +107,7 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
         api.listAccounts(),
         api.getProfile(),
       ]);
+      if (refreshGenerationRef.current !== refreshGeneration) return;
       setAccount(acc);
       setTxns(transactions);
       setAccounts(allAccounts);
@@ -112,12 +118,14 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
         const transactionLists = await Promise.all(
           sameTypeAccounts.map((a) => api.getTransactions(a.id))
         );
+        if (refreshGenerationRef.current !== refreshGeneration) return;
         setSameTypeTransactions(transactionLists.flat());
       }
     } catch (err) {
+      if (refreshGenerationRef.current !== refreshGeneration) return;
       setError(err instanceof Error ? err.message : "Failed to load account");
     } finally {
-      setLoading(false);
+      if (refreshGenerationRef.current === refreshGeneration) setLoading(false);
     }
   }, [id, transactionQuery]);
 
