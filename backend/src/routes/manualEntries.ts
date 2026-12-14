@@ -8,7 +8,12 @@ import {
   pushActivityFieldChange,
 } from "../services/activityChanges";
 import { AppError } from "../middleware/errorHandler";
-import { requireObject, requireString, requirePositiveNumber } from "../lib/validation";
+import {
+  parseOptionalCalendarDate,
+  requireObject,
+  requireString,
+  requirePositiveNumber,
+} from "../lib/validation";
 
 const router = Router();
 
@@ -17,15 +22,6 @@ function uid(req: Request): string {
   const id = req.headers["x-user-id"] as string | undefined;
   if (!id) throw new AppError(401, "Unauthorized");
   return id;
-}
-
-/** Validates an optional date string (YYYY-MM-DD). Returns null if absent, throws 400 if malformed. */
-function parseOptionalDate(value: unknown): string | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") throw new AppError(400, "date must be a YYYY-MM-DD string");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
-    throw new AppError(400, "date must be a YYYY-MM-DD string");
-  return value;
 }
 
 /** Returns all manual entries (assets + liabilities) for the current user. */
@@ -48,7 +44,7 @@ router.post("/", async (req: Request, res: Response, next: NextFunction) => {
     }
     const type = rawType as ManualEntryType;
     const amount = requirePositiveNumber(body.amount, "amount");
-    const date = parseOptionalDate(body.date);
+    const date = parseOptionalCalendarDate(body.date, "date");
     const userId = uid(req);
     const created = await manualEntryService.createManualEntry(userId, {
       name,
@@ -75,7 +71,7 @@ router.patch("/:id", async (req: Request, res: Response, next: NextFunction) => 
     const body = requireObject(req.body);
     const name = requireString(body.name, "name", { max: 100 });
     const amount = requirePositiveNumber(body.amount, "amount");
-    const date = parseOptionalDate(body.date);
+    const date = parseOptionalCalendarDate(body.date, "date");
     const userId = uid(req);
     const { updated, previous } = await manualEntryService.updateManualEntry(userId, entryId, {
       name,

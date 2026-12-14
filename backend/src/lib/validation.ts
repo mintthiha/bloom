@@ -68,12 +68,33 @@ export function optionalString(
   return normalized;
 }
 
+/** Far above any real amount, and low enough that balances and totals still fit their database columns. */
+const MAX_MONEY_AMOUNT = 1_000_000_000_000;
+
+/** Validates an amount of money: a positive number that isn't too large to store. */
 export function requirePositiveNumber(value: unknown, field: string) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new AppError(400, `${field} must be a number`);
   }
   if (value <= 0) {
     throw new AppError(400, `${field} must be positive`);
+  }
+  if (value > MAX_MONEY_AMOUNT) {
+    throw new AppError(400, `${field} must be at most ${MAX_MONEY_AMOUNT.toLocaleString("en-US")}`);
+  }
+  return value;
+}
+
+/** Validates an optional YYYY-MM-DD date that must exist on the calendar. Returns null if absent. */
+export function parseOptionalCalendarDate(value: unknown, field: string): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new AppError(400, `${field} must be a YYYY-MM-DD string`);
+  }
+  // Dates like February 31 roll over to another day, so they don't come back as they went in.
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new AppError(400, `${field} must be a real date`);
   }
   return value;
 }

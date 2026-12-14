@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { optionalString, requireObject, requirePositiveNumber, requireString } from "./validation";
+import {
+  optionalString,
+  parseOptionalCalendarDate,
+  requireObject,
+  requirePositiveNumber,
+  requireString,
+} from "./validation";
 
 describe("validation sanitization", () => {
   it("normalizes whitespace and strips control characters for required strings", () => {
@@ -121,4 +127,39 @@ describe("requirePositiveNumber", () => {
     expect(requirePositiveNumber(0.01, "amount")).toBe(0.01);
     expect(requirePositiveNumber(1000, "amount")).toBe(1000);
   });
+
+  it("throws 400 for a number too large to store as money", () => {
+    expect(requirePositiveNumber(1_000_000_000_000, "amount")).toBe(1_000_000_000_000);
+    expect(() => requirePositiveNumber(1_000_000_000_001, "amount")).toThrow(
+      "amount must be at most 1,000,000,000,000"
+    );
+  });
+});
+
+describe("parseOptionalCalendarDate", () => {
+  it("returns null when there is no date", () => {
+    expect(parseOptionalCalendarDate(undefined, "date")).toBeNull();
+    expect(parseOptionalCalendarDate(null, "date")).toBeNull();
+    expect(parseOptionalCalendarDate("", "date")).toBeNull();
+  });
+
+  it("returns a real date unchanged", () => {
+    expect(parseOptionalCalendarDate("2028-02-29", "date")).toBe("2028-02-29");
+  });
+
+  it("throws 400 for anything not written as YYYY-MM-DD", () => {
+    expect(() => parseOptionalCalendarDate("15/01/2026", "date")).toThrow(
+      "date must be a YYYY-MM-DD string"
+    );
+    expect(() => parseOptionalCalendarDate(20260115, "date")).toThrow(
+      "date must be a YYYY-MM-DD string"
+    );
+  });
+
+  it.each(["2026-13-45", "2026-02-31", "2027-02-29", "2026-00-10"])(
+    "throws 400 for %s, which is not on the calendar",
+    (value) => {
+      expect(() => parseOptionalCalendarDate(value, "date")).toThrow("date must be a real date");
+    }
+  );
 });

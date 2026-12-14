@@ -127,6 +127,49 @@ describe("ManualEntriesPage", () => {
     );
   });
 
+  it("deselects an entry deleted with its own button", async () => {
+    const car = makeEntry({ id: "car", name: "Car", type: "ASSET" });
+    const boat = makeEntry({ id: "boat", name: "Boat", type: "ASSET" });
+    apiMock.listManualEntries.mockResolvedValueOnce([car, boat]).mockResolvedValue([car]);
+    apiMock.deleteManualEntry.mockResolvedValue(undefined);
+    render(<ManualEntriesPage />);
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all assets" }));
+    expect(screen.getByText("2 entries selected")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]!);
+    await screen.findByText('Delete "Boat"?');
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+    fireEvent.click(deleteButtons[deleteButtons.length - 1]!);
+
+    expect(await screen.findByText("1 entry selected")).toBeInTheDocument();
+  });
+
+  it("reports what a partly failed bulk delete did, and can undo it", async () => {
+    const car = makeEntry({ id: "car", name: "Car", type: "ASSET" });
+    const boat = makeEntry({ id: "boat", name: "Boat", type: "ASSET" });
+    apiMock.listManualEntries.mockResolvedValueOnce([car, boat]).mockResolvedValue([]);
+    apiMock.deleteManualEntry.mockImplementation((id: string) =>
+      id === "boat" ? Promise.reject(new Error("Manual entry boat not found")) : Promise.resolve()
+    );
+    apiMock.restoreManualEntry.mockResolvedValue(undefined);
+    render(<ManualEntriesPage />);
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all assets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
+    await screen.findByText("Delete 2 entries?");
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete 2" });
+    fireEvent.click(deleteButtons[deleteButtons.length - 1]!);
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith("1 entry couldn't be deleted")
+    );
+    expect(await screen.findByText(/No entries yet/)).toBeInTheDocument();
+    const [message, options] = toastMock.success.mock.calls[0]!;
+    expect(message).toBe("1 entry deleted");
+    await options.action.onClick();
+    expect(apiMock.restoreManualEntry.mock.calls).toEqual([["car"]]);
+  });
+
   it("selects a whole section at once", async () => {
     apiMock.listManualEntries.mockResolvedValue([
       makeEntry({ id: "loan", name: "Student Loan" }),

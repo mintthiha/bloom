@@ -8,6 +8,7 @@ import {
   describeActivityFieldChanges,
   pushActivityFieldChange,
 } from "./activityChanges";
+import { renameCategoryEverywhere } from "./categoryRename";
 import { DEFAULT_CATEGORIES } from "./defaultCategories";
 
 export type CategoryType = "INCOME" | "EXPENSE";
@@ -159,7 +160,10 @@ async function getOwnedCategory(userId: string, id: string): Promise<CategoryRec
   return row;
 }
 
-/** Renames a category and/or changes its color or icon. Type cannot change after creation. */
+/**
+ * Renames a category and/or changes its color or icon. A new name is carried over to everything
+ * that uses the category, such as transactions and budgets. Type cannot change after creation.
+ */
 export async function updateCategory(userId: string, id: string, input: CategoryUpdateInput) {
   const existing = await getOwnedCategory(userId, id);
   const { name, icon } = validateCategoryFields(input.name, input.color, input.icon);
@@ -167,12 +171,17 @@ export async function updateCategory(userId: string, id: string, input: Category
     await assertNameAvailable(userId, name, id);
   }
 
-  const rows = await prisma.$queryRaw<CategoryRecord[]>`
-    UPDATE "Category"
-    SET "name" = ${name}, "color" = ${input.color}, "icon" = ${icon}, "updatedAt" = CURRENT_TIMESTAMP
-    WHERE "id" = ${id} AND "userId" = ${userId}
-    RETURNING "id", "userId", "name", "type"::text AS "type", "color", "icon", "createdAt", "updatedAt"
-  `;
+  const rows = await prisma.$transaction(async (tx) => {
+    if (name !== existing.name) {
+      await renameCategoryEverywhere(tx, userId, existing.name, name);
+    }
+    return tx.$queryRaw<CategoryRecord[]>`
+      UPDATE "Category"
+      SET "name" = ${name}, "color" = ${input.color}, "icon" = ${icon}, "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = ${id} AND "userId" = ${userId}
+      RETURNING "id", "userId", "name", "type"::text AS "type", "color", "icon", "createdAt", "updatedAt"
+    `;
+  });
   const category = normalizeCategory(rows[0]!);
 
   const changes: ActivityFieldChange[] = [];

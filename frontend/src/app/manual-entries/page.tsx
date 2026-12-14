@@ -49,25 +49,39 @@ export default function ManualEntriesPage() {
     });
   }
 
-  /** Re-fetches the entry list and records a fresh net worth snapshot. */
+  /** Re-fetches the entry list, deselects entries that are gone, and records a fresh net worth snapshot. */
   async function reloadEntries() {
     try {
-      setEntries(await api.listManualEntries());
+      const loaded = await api.listManualEntries();
+      const loadedIds = new Set(loaded.map((entry) => entry.id));
+      setEntries(loaded);
+      setSelectedIds((prev) => new Set([...prev].filter((id) => loadedIds.has(id))));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load entries");
     }
     await api.recordNetWorthSnapshot().catch(() => {});
   }
 
-  /** Soft-deletes all selected entries with a 5-second undo toast, then refreshes. */
+  /**
+   * Soft-deletes all selected entries, then refreshes. Entries that were deleted get a 5-second undo
+   * toast even when others failed, such as ones already deleted in another tab.
+   */
   async function handleBulkDelete() {
     setIsBulkDeleting(true);
-    const ids = [...selectedIds];
+    const requestedIds = [...selectedIds];
     try {
-      await Promise.all(ids.map((id) => api.deleteManualEntry(id)));
-      setSelectedIds(new Set());
+      const results = await Promise.allSettled(requestedIds.map((id) => api.deleteManualEntry(id)));
+      const ids = requestedIds.filter((_, index) => results[index]?.status === "fulfilled");
+      const failedCount = requestedIds.length - ids.length;
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
       setShowBulkDeleteDialog(false);
       await reloadEntries();
+      if (failedCount > 0) {
+        toast.error(
+          `${failedCount} ${failedCount === 1 ? "entry" : "entries"} couldn't be deleted`
+        );
+      }
+      if (ids.length === 0) return;
       toast.success(`${ids.length} ${ids.length === 1 ? "entry" : "entries"} deleted`, {
         duration: UNDO_WINDOW_MS,
         action: {
@@ -89,8 +103,6 @@ export default function ManualEntriesPage() {
           },
         },
       });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete entries");
     } finally {
       setIsBulkDeleting(false);
     }

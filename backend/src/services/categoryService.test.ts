@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { prismaMock, logActivityMock } = vi.hoisted(() => ({
+const { prismaMock, logActivityMock, renameCategoryEverywhereMock } = vi.hoisted(() => ({
   prismaMock: { $queryRaw: vi.fn() },
   logActivityMock: vi.fn(),
+  renameCategoryEverywhereMock: vi.fn(),
 }));
 
 vi.mock("@prisma/client", async (importOriginal) => {
@@ -11,11 +12,13 @@ vi.mock("@prisma/client", async (importOriginal) => {
     ...actual,
     PrismaClient: class {
       $queryRaw = prismaMock.$queryRaw;
+      $transaction = (run: (client: unknown) => unknown) => run(this);
     },
   };
 });
 
 vi.mock("./activityService", () => ({ logActivity: logActivityMock }));
+vi.mock("./categoryRename", () => ({ renameCategoryEverywhere: renameCategoryEverywhereMock }));
 
 /** Builds a raw Category row fixture. */
 function makeRow(overrides: Partial<Record<string, unknown>> = {}) {
@@ -35,6 +38,7 @@ function makeRow(overrides: Partial<Record<string, unknown>> = {}) {
 beforeEach(() => {
   prismaMock.$queryRaw.mockReset();
   logActivityMock.mockClear();
+  renameCategoryEverywhereMock.mockReset();
 });
 
 describe("listCategories", () => {
@@ -188,12 +192,31 @@ describe("updateCategory", () => {
     const result = await updateCategory("user-1", "cat-1", { name: "Food", color: "#f97316" });
 
     expect(result).toMatchObject({ name: "Food", color: "#f97316" });
+    expect(renameCategoryEverywhereMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "user-1",
+      "Groceries",
+      "Food"
+    );
     expect(logActivityMock).toHaveBeenCalledWith(
       "user-1",
       "CATEGORY_UPDATED",
       expect.stringContaining("Groceries"),
       expect.any(Object)
     );
+  });
+});
+
+describe("updateCategory without a new name", () => {
+  it("leaves everything that uses the category alone", async () => {
+    const { updateCategory } = await import("./categoryService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([makeRow()]) // ownership check
+      .mockResolvedValueOnce([makeRow({ color: "#f97316" })]); // update
+
+    await updateCategory("user-1", "cat-1", { name: "Groceries", color: "#f97316" });
+
+    expect(renameCategoryEverywhereMock).not.toHaveBeenCalled();
   });
 });
 
