@@ -191,7 +191,7 @@ export async function importTransactions(userId: string, accountId: string, rows
         )
       `;
     }
-    await replayAccountBalances(tx as Prisma.TransactionClient, accountId, { allowNegative: true });
+    await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
   });
 
   await backfillNetWorthSnapshots(userId, accountId, account.accountType as AccountType);
@@ -253,7 +253,7 @@ export async function undoImportBatch(userId: string, accountId: string, importB
       data: { deletedAt: new Date() },
     });
     if (count === 0) throw new AppError(404, "Import not found");
-    await replayAccountBalances(tx as Prisma.TransactionClient, accountId, { allowNegative: true });
+    await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
     return count;
   });
 

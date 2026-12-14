@@ -59,12 +59,20 @@ vi.mock("./_components/_creditCardPanels/CreditCardPanels", () => ({
 vi.mock("./_components/_accountTransactions/TransactionHistory", () => ({
   TransactionHistory: (props: {
     txns: Transaction[];
+    onStartEditing: (transaction: Transaction) => void;
     onEditingTransactionAmountChange: (v: string) => void;
+    onEditingTransactionDateTimeChange: (v: string) => void;
+    onFilterTypeChange: (type: Transaction["type"]) => void;
     onSaveTransaction: (id: string) => void;
   }) => (
     <div data-testid="transaction-history">
       <button onClick={() => props.onEditingTransactionAmountChange("50")}>set-amount</button>
+      <button onClick={() => props.onStartEditing(props.txns[0])}>edit-first-txn</button>
+      <button onClick={() => props.onEditingTransactionDateTimeChange("2026-01-20T09:30")}>
+        set-date
+      </button>
       <button onClick={() => props.onSaveTransaction("t-1")}>save-txn</button>
+      <button onClick={() => props.onFilterTypeChange("WITHDRAWAL")}>filter-withdrawals</button>
       {props.txns.map((transaction) => (
         <p key={transaction.id}>{transaction.description}</p>
       ))}
@@ -231,6 +239,70 @@ describe("AccountPage", () => {
       )
     );
     expect(toast.success).toHaveBeenCalledWith("Transaction updated");
+  });
+
+  it("keeps the description and the exact time when an edit leaves them alone", async () => {
+    const transaction = makeTransaction({ effectiveAt: "2026-01-15T10:20:30.456Z" });
+    apiMock.getTransactions.mockResolvedValue([transaction]);
+    apiMock.updateTransaction.mockResolvedValue(makeAccount());
+    renderPage();
+    await screen.findByText("Imported in January");
+
+    fireEvent.click(screen.getByRole("button", { name: "edit-first-txn" }));
+    fireEvent.click(screen.getByRole("button", { name: "set-amount" }));
+    fireEvent.click(screen.getByRole("button", { name: "save-txn" }));
+
+    await waitFor(() =>
+      expect(apiMock.updateTransaction).toHaveBeenCalledWith(
+        "a-1",
+        "t-1",
+        expect.objectContaining({
+          amount: 50,
+          description: "Imported in January",
+          effectiveAt: "2026-01-15T10:20:30.456Z",
+        })
+      )
+    );
+  });
+
+  it("saves a new date when the edit changes it", async () => {
+    apiMock.getTransactions.mockResolvedValue([makeTransaction()]);
+    apiMock.updateTransaction.mockResolvedValue(makeAccount());
+    renderPage();
+    await screen.findByText("Imported in January");
+
+    fireEvent.click(screen.getByRole("button", { name: "edit-first-txn" }));
+    fireEvent.click(screen.getByRole("button", { name: "set-date" }));
+    fireEvent.click(screen.getByRole("button", { name: "save-txn" }));
+
+    await waitFor(() =>
+      expect(apiMock.updateTransaction).toHaveBeenCalledWith(
+        "a-1",
+        "t-1",
+        expect.objectContaining({ effectiveAt: new Date("2026-01-20T09:30").toISOString() })
+      )
+    );
+  });
+
+  it("reloads with the current filter when it changed while an edit was saving", async () => {
+    let finishSaving!: (account: Account) => void;
+    apiMock.updateTransaction.mockReturnValue(
+      new Promise<Account>((resolve) => (finishSaving = resolve))
+    );
+    renderPage();
+    await screen.findByTestId("transaction-history");
+
+    fireEvent.click(screen.getByRole("button", { name: "set-amount" }));
+    fireEvent.click(screen.getByRole("button", { name: "save-txn" }));
+    fireEvent.click(screen.getByRole("button", { name: "filter-withdrawals" }));
+    const requestCountBeforeSave = apiMock.getTransactions.mock.calls.length;
+    await act(async () => finishSaving(makeAccount()));
+
+    expect(apiMock.getTransactions.mock.calls.length).toBeGreaterThan(requestCountBeforeSave);
+    expect(apiMock.getTransactions).toHaveBeenLastCalledWith(
+      "a-1",
+      expect.objectContaining({ type: "WITHDRAWAL" })
+    );
   });
 
   it("keeps imported transactions listed when the previous view's reply arrives last", async () => {

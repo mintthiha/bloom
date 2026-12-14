@@ -47,7 +47,8 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
   const [sameTypeTransactions, setSameTypeTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editingTransactionId, setEditingTransactionId] = useState<string | null>(null);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const editingTransactionId = editingTransaction?.id ?? null;
   const [editingTransactionAmount, setEditingTransactionAmount] = useState("");
   const [editingTransactionCategory, setEditingTransactionCategory] = useState("");
   const [editingTransactionMerchant, setEditingTransactionMerchant] = useState("");
@@ -86,6 +87,9 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
     return base;
   }, [filterCategory, filterDateRange, filterSearch, filterType]);
 
+  /** The filters now in use, for reloads that start after the filters have changed, such as after a slow save. */
+  const transactionQueryRef = useRef(transactionQuery);
+
   useEffect(() => {
     if (filterDateRange.preset !== "custom") {
       setFilterDateRange(getPresetDateRange(filterDateRange.preset));
@@ -103,7 +107,7 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
     try {
       const [acc, transactions, allAccounts, userProfile] = await Promise.all([
         api.getAccount(id),
-        api.getTransactions(id, transactionQuery),
+        api.getTransactions(id, transactionQueryRef.current),
         api.listAccounts(),
         api.getProfile(),
       ]);
@@ -127,11 +131,13 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
     } finally {
       if (refreshGenerationRef.current === refreshGeneration) setLoading(false);
     }
-  }, [id, transactionQuery]);
+  }, [id]);
 
+  /** Loads the page, and reloads it whenever the filters change. */
   useEffect(() => {
+    transactionQueryRef.current = transactionQuery;
     refresh();
-  }, [refresh]);
+  }, [refresh, transactionQuery]);
 
   /** Converts an ISO timestamp to a datetime-local input value in local time. */
   function formatDateTimeLocal(value: string) {
@@ -144,7 +150,7 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
 
   /** Populates the inline edit form fields from a transaction's current values. */
   function startEditingTransaction(transaction: Transaction) {
-    setEditingTransactionId(transaction.id);
+    setEditingTransaction(transaction);
     setEditingTransactionAmount(transaction.amount.toString());
     setEditingTransactionCategory(transaction.category ?? "");
     setEditingTransactionMerchant(transaction.merchant ?? "");
@@ -153,7 +159,7 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
 
   /** Clears all inline edit state. */
   function cancelEditingTransaction() {
-    setEditingTransactionId(null);
+    setEditingTransaction(null);
     setEditingTransactionAmount("");
     setEditingTransactionCategory("");
     setEditingTransactionMerchant("");
@@ -168,15 +174,24 @@ export default function AccountPage({ params }: { params: Promise<{ id: string }
       return;
     }
 
+    // The date field has no seconds, so an untouched date keeps its exact time. Rounding it down
+    // could move the transaction before the deposit that paid for it.
+    const isDateUnchanged =
+      editingTransaction !== null &&
+      editingTransactionDateTime === formatDateTimeLocal(editingTransaction.effectiveAt);
+    const editedEffectiveAt = editingTransactionDateTime
+      ? new Date(editingTransactionDateTime).toISOString()
+      : undefined;
+
     setSavingTransaction(true);
     try {
       await api.updateTransaction(id, transactionId, {
         amount: amountValue,
         category: editingTransactionCategory.trim() || undefined,
         merchant: editingTransactionMerchant.trim() || undefined,
-        effectiveAt: editingTransactionDateTime
-          ? new Date(editingTransactionDateTime).toISOString()
-          : undefined,
+        // Not editable here, but the API clears a description that isn't sent.
+        description: editingTransaction?.description ?? undefined,
+        effectiveAt: isDateUnchanged ? editingTransaction.effectiveAt : editedEffectiveAt,
       });
       cancelEditingTransaction();
       toast.success("Transaction updated");

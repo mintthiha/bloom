@@ -4,6 +4,7 @@ import { TransactionType, AccountType, Prisma } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { AppError } from "../../middleware/errorHandler";
 import prisma from "../../lib/prisma";
+import { dipsFurtherBelowZero, getTransactionDelta } from "./balanceHistory";
 
 export type AccountRecord = {
   id: string;
@@ -195,39 +196,16 @@ async function listTransactionsForBalanceReplay(
   `;
 }
 
-function getTransactionDelta(transaction: TransactionRecord, accountId: string): Prisma.Decimal {
-  const amount = new Prisma.Decimal(transaction.amount);
-  if (transaction.type === TransactionType.DEPOSIT && transaction.toAccountId === accountId) {
-    return amount;
-  }
-  if (transaction.type === TransactionType.TRANSFER_IN && transaction.toAccountId === accountId) {
-    return amount;
-  }
-  if (transaction.type === TransactionType.WITHDRAWAL && transaction.fromAccountId === accountId) {
-    return amount.negated();
-  }
-  if (
-    transaction.type === TransactionType.TRANSFER_OUT &&
-    transaction.fromAccountId === accountId
-  ) {
-    return amount.negated();
-  }
-  return new Prisma.Decimal(0);
-}
-
-export async function replayAccountBalances(
+/** Saves the account's balance, and the balance after each transaction, as its history gives them. */
+async function saveReplayedBalances(
   client: Prisma.TransactionClient,
   accountId: string,
-  { allowNegative = false } = {}
+  transactions: TransactionRecord[]
 ) {
-  const transactions = await listTransactionsForBalanceReplay(client, accountId);
   let balance = new Prisma.Decimal(0);
 
   for (const transaction of transactions) {
     balance = balance.plus(getTransactionDelta(transaction, accountId));
-    if (!allowNegative && balance.lessThan(0)) {
-      throw new AppError(400, "This change would overdraw the account");
-    }
     await client.transaction.update({
       where: { id: transaction.id },
       data: { balanceAfter: balance },
@@ -238,6 +216,38 @@ export async function replayAccountBalances(
     where: { id: accountId },
     data: { balance },
   });
+}
+
+/** Recomputes the account's balance, and the balance after each transaction, from its history. */
+export async function replayAccountBalances(client: Prisma.TransactionClient, accountId: string) {
+  const transactions = await listTransactionsForBalanceReplay(client, accountId);
+  await saveReplayedBalances(client, accountId, transactions);
+}
+
+/**
+ * Applies a change to existing transactions, then replays the balances of the accounts it affects.
+ * Throws 400 if the change pushes any of their balances below zero, or further below it, at any
+ * point in the history. Must run inside a database transaction so a refused change is rolled back.
+ */
+export async function changeTransactionsAndReplay(
+  client: Prisma.TransactionClient,
+  accountIds: string[],
+  applyChange: () => Promise<unknown>
+) {
+  const historiesBefore = new Map<string, TransactionRecord[]>();
+  for (const accountId of accountIds) {
+    historiesBefore.set(accountId, await listTransactionsForBalanceReplay(client, accountId));
+  }
+
+  await applyChange();
+
+  for (const accountId of accountIds) {
+    const historyAfter = await listTransactionsForBalanceReplay(client, accountId);
+    if (dipsFurtherBelowZero(historiesBefore.get(accountId) ?? [], historyAfter, accountId)) {
+      throw new AppError(400, "This change would overdraw the account");
+    }
+    await saveReplayedBalances(client, accountId, historyAfter);
+  }
 }
 
 export async function createTransaction(

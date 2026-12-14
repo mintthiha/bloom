@@ -641,10 +641,28 @@ describe("updateTransaction", () => {
       .mockResolvedValueOnce([makeTxnRow({ type: "DEPOSIT" })])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([makeAccountRow({ balance: "75.00" })]);
     const account = await updateTransaction("u-1", "a-1", "t-1", { amount: 75 });
     expect(account.balance).toBe(75);
     expect(prismaMock.$transaction).toHaveBeenCalled();
+  });
+
+  it("refuses a new amount for a split transaction, whose splits would no longer add up", async () => {
+    const split = { transactionId: "t-1", description: null };
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([makeAccountRow()])
+      .mockResolvedValueOnce([makeTxnRow({ type: "WITHDRAWAL", amount: "50.00" })])
+      .mockResolvedValueOnce([
+        { ...split, id: "s-1", category: "Groceries", amount: "30.00" },
+        { ...split, id: "s-2", category: "Shopping", amount: "20.00" },
+      ]);
+    await expect(updateTransaction("u-1", "a-1", "t-1", { amount: 75 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Remove this transaction's split before changing its amount",
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 });
 
@@ -668,6 +686,7 @@ describe("deleteTransaction", () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([makeAccountRow()])
       .mockResolvedValueOnce([makeTxnRow({ type: "DEPOSIT" })])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([makeAccountRow({ balance: "50.00" })]);
     const account = await deleteTransaction("u-1", "a-1", "t-1");
@@ -728,6 +747,7 @@ describe("restoreTransaction", () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([makeAccountRow()])
       .mockResolvedValueOnce([makeTxnRow({ type: "DEPOSIT" })])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([makeAccountRow({ balance: "50.00" })]);
     const account = await restoreTransaction("u-1", "a-1", "t-1");

@@ -19,6 +19,7 @@ import {
   selectTransactionByAccount,
   selectTransactionsByTransferGroup,
   replayAccountBalances,
+  changeTransactionsAndReplay,
   createTransaction,
 } from "./accountRecords";
 import type {
@@ -265,7 +266,7 @@ export async function recordReceiptPurchase(
     }
     // The current balance was checked above; a backdated purchase may dip an earlier point in the
     // history below zero, which imports allow too.
-    await replayAccountBalances(tx as Prisma.TransactionClient, accountId, { allowNegative: true });
+    await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
   });
 
   const updatedAccount = await getAccount(userId, accountId);
@@ -289,7 +290,8 @@ export async function recordReceiptPurchase(
  * Updates a manual deposit or withdrawal and replays the account balance history.
  * Transfers are intentionally excluded because both sides must be edited together.
  * Throws 404 if the transaction is not visible from this account for the current user.
- * Throws 400 if the updated amount is not positive or the edit would overdraw the account.
+ * Throws 400 if the updated amount is not positive, the edit would overdraw the account, or the
+ * amount of a split transaction changes (its splits would no longer add up to it).
  */
 export async function updateTransaction(
   userId: string,
@@ -332,20 +334,19 @@ export async function updateTransaction(
       )
     ) as string[];
 
-    await prisma.$transaction(async (tx) => {
-      for (const linkedTransaction of linkedTransactions) {
-        await tx.$queryRaw`
-          UPDATE "Transaction"
-          SET "amount" = ${input.amount},
-              "category" = ${category},
-              "effectiveAt" = ${effectiveAt}
-          WHERE "id" = ${linkedTransaction.id}
-        `;
-      }
-      for (const affectedAccountId of affectedAccountIds) {
-        await replayAccountBalances(tx as Prisma.TransactionClient, affectedAccountId);
-      }
-    });
+    await prisma.$transaction((tx) =>
+      changeTransactionsAndReplay(tx as Prisma.TransactionClient, affectedAccountIds, async () => {
+        for (const linkedTransaction of linkedTransactions) {
+          await tx.$queryRaw`
+            UPDATE "Transaction"
+            SET "amount" = ${input.amount},
+                "category" = ${category},
+                "effectiveAt" = ${effectiveAt}
+            WHERE "id" = ${linkedTransaction.id}
+          `;
+        }
+      })
+    );
 
     const transferChanges: ActivityFieldChange[] = [];
     pushActivityFieldChange(
@@ -386,18 +387,28 @@ export async function updateTransaction(
   const description = input.description?.trim() ? input.description.trim() : null;
   const merchant = input.merchant?.trim() ? input.merchant.trim() : null;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      UPDATE "Transaction"
-      SET "amount" = ${input.amount},
-          "category" = ${category},
-          "merchant" = ${merchant},
-          "description" = ${description},
-          "effectiveAt" = ${effectiveAt}
-      WHERE "id" = ${transactionId}
-    `;
-    await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
-  });
+  if (!new Prisma.Decimal(transaction.amount).equals(input.amount)) {
+    const splitsByTransactionId = await selectSplitsByTransactionIds([transactionId]);
+    if (splitsByTransactionId.has(transactionId)) {
+      throw new AppError(400, "Remove this transaction's split before changing its amount");
+    }
+  }
+
+  await prisma.$transaction((tx) =>
+    changeTransactionsAndReplay(
+      tx as Prisma.TransactionClient,
+      [accountId],
+      () => tx.$queryRaw`
+        UPDATE "Transaction"
+        SET "amount" = ${input.amount},
+            "category" = ${category},
+            "merchant" = ${merchant},
+            "description" = ${description},
+            "effectiveAt" = ${effectiveAt}
+        WHERE "id" = ${transactionId}
+      `
+    )
+  );
 
   const transactionChanges: ActivityFieldChange[] = [];
   pushActivityFieldChange(
@@ -488,15 +499,14 @@ export async function deleteTransaction(userId: string, accountId: string, trans
       )
     ) as string[];
 
-    await prisma.$transaction(async (tx) => {
-      await tx.transaction.updateMany({
-        where: { transferGroupId: transaction.transferGroupId, deletedAt: null },
-        data: { deletedAt: new Date() },
-      });
-      for (const affectedAccountId of affectedAccountIds) {
-        await replayAccountBalances(tx as Prisma.TransactionClient, affectedAccountId);
-      }
-    });
+    await prisma.$transaction((tx) =>
+      changeTransactionsAndReplay(tx as Prisma.TransactionClient, affectedAccountIds, () =>
+        tx.transaction.updateMany({
+          where: { transferGroupId: transaction.transferGroupId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        })
+      )
+    );
 
     const accountAfterTransferDelete = await getAccount(userId, accountId);
     logActivity(
@@ -508,13 +518,14 @@ export async function deleteTransaction(userId: string, accountId: string, trans
     return accountAfterTransferDelete;
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.transaction.update({
-      where: { id: transactionId },
-      data: { deletedAt: new Date() },
-    });
-    await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
-  });
+  await prisma.$transaction((tx) =>
+    changeTransactionsAndReplay(tx as Prisma.TransactionClient, [accountId], () =>
+      tx.transaction.update({
+        where: { id: transactionId },
+        data: { deletedAt: new Date() },
+      })
+    )
+  );
 
   const accountAfterDelete = await getAccount(userId, accountId);
   logActivity(
@@ -574,22 +585,22 @@ export async function restoreTransaction(userId: string, accountId: string, tran
           FROM "Transaction"
           WHERE "transferGroupId" = ${transaction.transferGroupId}
         `;
-        await tx.transaction.updateMany({
-          where: { transferGroupId: transaction.transferGroupId, deletedAt: { not: null } },
-          data: { deletedAt: null },
-        });
         const affectedAccountIds = Array.from(
           new Set(legs.flatMap((leg) => [leg.fromAccountId, leg.toAccountId]).filter(Boolean))
         ) as string[];
-        for (const affectedAccountId of affectedAccountIds) {
-          await replayAccountBalances(tx as Prisma.TransactionClient, affectedAccountId);
-        }
+        await changeTransactionsAndReplay(tx as Prisma.TransactionClient, affectedAccountIds, () =>
+          tx.transaction.updateMany({
+            where: { transferGroupId: transaction.transferGroupId, deletedAt: { not: null } },
+            data: { deletedAt: null },
+          })
+        );
       } else {
-        await tx.transaction.update({
-          where: { id: transactionId },
-          data: { deletedAt: null },
-        });
-        await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
+        await changeTransactionsAndReplay(tx as Prisma.TransactionClient, [accountId], () =>
+          tx.transaction.update({
+            where: { id: transactionId },
+            data: { deletedAt: null },
+          })
+        );
       }
     });
   } catch (err) {
