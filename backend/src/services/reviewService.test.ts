@@ -202,16 +202,16 @@ describe("getMonthlyReview", () => {
     expect(review.biggestExpense).toBeNull();
   });
 
-  it("asks budgets for this month and next month by their UTC month keys", async () => {
+  it("asks budgets for this month and next month in the user's own time zone", async () => {
     answerQueries();
     await getMonthlyReview("u-1", "2026-12", "America/Toronto");
     expect(budgetMock.listBudgets).toHaveBeenCalledWith("u-1", {
-      start: new Date("2026-12-01T00:00:00.000Z"),
-      end: new Date("2027-01-01T00:00:00.000Z"),
+      month: "2026-12",
+      timeZone: "America/Toronto",
     });
     expect(budgetMock.listBudgets).toHaveBeenCalledWith("u-1", {
-      start: new Date("2027-01-01T00:00:00.000Z"),
-      end: new Date("2027-02-01T00:00:00.000Z"),
+      month: "2027-01",
+      timeZone: "America/Toronto",
     });
   });
 

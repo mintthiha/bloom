@@ -88,7 +88,7 @@ describe("budget routes", () => {
       .set("X-User-Id", "user-1");
 
     expect(response.status).toBe(200);
-    expect(serviceMock.listBudgets).toHaveBeenCalledWith("user-1", undefined);
+    expect(serviceMock.listBudgets).toHaveBeenCalledWith("user-1", { timeZone: undefined });
     expect(response.body[0]).toMatchObject({ category: "Groceries", monthlyLimit: 500 });
   });
 
@@ -168,8 +168,44 @@ describe("budget routes", () => {
       .set("X-User-Id", "user-1");
 
     expect(response.status).toBe(200);
-    expect(serviceMock.getBudgetActivity).toHaveBeenCalledWith("user-1", "budget-1", undefined);
+    expect(serviceMock.getBudgetActivity).toHaveBeenCalledWith("user-1", "budget-1", {
+      timeZone: undefined,
+    });
     expect(response.body).toMatchObject({ category: "Entertainment", month: "2026-04" });
+  });
+
+  it("passes the user's time zone and date range through", async () => {
+    serviceMock.listBudgets.mockResolvedValue([]);
+    serviceMock.getBudgetActivity.mockResolvedValue({});
+    const query =
+      "start=2025-10-01T04:00:00.000Z&end=2025-11-01T04:00:00.000Z&timeZone=America/Toronto";
+    const expected = {
+      start: new Date("2025-10-01T04:00:00.000Z"),
+      end: new Date("2025-11-01T04:00:00.000Z"),
+      timeZone: "America/Toronto",
+    };
+
+    await request(app)
+      .get(`/api/budgets?${query}`)
+      .set("X-Internal-Secret", INTERNAL_SECRET)
+      .set("X-User-Id", "user-1");
+    await request(app)
+      .get(`/api/budgets/budget-1/activity?${query}`)
+      .set("X-Internal-Secret", INTERNAL_SECRET)
+      .set("X-User-Id", "user-1");
+
+    expect(serviceMock.listBudgets).toHaveBeenCalledWith("user-1", expected);
+    expect(serviceMock.getBudgetActivity).toHaveBeenCalledWith("user-1", "budget-1", expected);
+  });
+
+  it("rejects a time zone it does not know before calling the service", async () => {
+    const response = await request(app)
+      .get("/api/budgets?timeZone=Mars/Olympus")
+      .set("X-Internal-Secret", INTERNAL_SECRET)
+      .set("X-User-Id", "user-1");
+
+    expect(response.status).toBe(400);
+    expect(serviceMock.listBudgets).not.toHaveBeenCalled();
   });
 
   it("deletes a budget by id", async () => {

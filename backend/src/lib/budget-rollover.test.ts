@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { computeRolloverForMonth, enumerateMonths, monthKey } from "./budget-rollover";
+import {
+  computeRolloverForMonth,
+  enumerateMonths,
+  monthKey,
+  monthKeyInTimeZone,
+} from "./budget-rollover";
 
 describe("budget-rollover", () => {
   it("formats UTC month keys", () => {
     expect(monthKey(new Date("2026-07-01T00:00:00.000Z"))).toBe("2026-07");
     expect(monthKey(new Date("2026-12-31T23:59:59.000Z"))).toBe("2026-12");
+  });
+
+  it("names the month a moment falls in for someone in a given time zone", () => {
+    const halloweenEveningInToronto = new Date("2025-11-01T02:00:00.000Z");
+    expect(monthKeyInTimeZone(halloweenEveningInToronto, "America/Toronto")).toBe("2025-10");
+    expect(monthKeyInTimeZone(halloweenEveningInToronto, "UTC")).toBe("2025-11");
+    expect(monthKeyInTimeZone(new Date("2025-12-31T12:00:00.000Z"), "Pacific/Kiritimati")).toBe(
+      "2026-01"
+    );
   });
 
   it("enumerates inclusive month ranges across a year boundary", () => {

@@ -27,6 +27,18 @@ export function monthKey(date: Date): string {
   return `${year}-${month}`;
 }
 
+/** Formats a Date as a `YYYY-MM` month key as someone in the given IANA time zone would see it. */
+export function monthKeyInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")!.value;
+  const month = parts.find((part) => part.type === "month")!.value;
+  return `${year}-${month}`;
+}
+
 /** Returns the inclusive list of `YYYY-MM` keys from startMonth to endMonth (empty if start is after end). */
 export function enumerateMonths(startMonth: string, endMonth: string): string[] {
   const months: string[] = [];

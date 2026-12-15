@@ -4,6 +4,7 @@ import { AppError } from "../middleware/errorHandler";
 import { parseDateRangeQuery } from "../lib/date-range";
 import {
   optionalString,
+  parseOptionalTimeZone,
   requireObject,
   requirePositiveNumber,
   requireString,
@@ -22,18 +23,16 @@ function uid(req: Request): string {
 }
 
 /**
- * Returns the current user's saved category budgets with live monthly spending.
+ * Returns the current user's saved category budgets with live monthly spending, counted in the
+ * `timeZone` given (UTC without one).
  */
 router.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
     res.json(
-      await budgetService.listBudgets(
-        uid(req),
-        parseDateRangeQuery({
-          start: req.query["start"],
-          end: req.query["end"],
-        })
-      )
+      await budgetService.listBudgets(uid(req), {
+        ...parseDateRangeQuery({ start: req.query["start"], end: req.query["end"] }),
+        timeZone: parseOptionalTimeZone(req.query["timeZone"]),
+      })
     );
   } catch (err) {
     next(err);
@@ -46,14 +45,10 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
 router.get("/:id/activity", async (req: Request, res: Response, next: NextFunction) => {
   try {
     res.json(
-      await budgetService.getBudgetActivity(
-        uid(req),
-        req.params["id"] as string,
-        parseDateRangeQuery({
-          start: req.query["start"],
-          end: req.query["end"],
-        })
-      )
+      await budgetService.getBudgetActivity(uid(req), req.params["id"] as string, {
+        ...parseDateRangeQuery({ start: req.query["start"], end: req.query["end"] }),
+        timeZone: parseOptionalTimeZone(req.query["timeZone"]),
+      })
     );
   } catch (err) {
     next(err);
@@ -121,8 +116,15 @@ router.post("/move", async (req: Request, res: Response, next: NextFunction) => 
     const toBudgetId = requireString(body.toBudgetId, "toBudgetId");
     const amount = requirePositiveNumber(body.amount, "amount");
     const month = optionalString(body.month, "month");
+    const timeZone = parseOptionalTimeZone(body.timeZone);
     res.json(
-      await budgetService.moveBudgetMoney(uid(req), { fromBudgetId, toBudgetId, month, amount })
+      await budgetService.moveBudgetMoney(uid(req), {
+        fromBudgetId,
+        toBudgetId,
+        month,
+        amount,
+        timeZone,
+      })
     );
   } catch (err) {
     next(err);

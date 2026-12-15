@@ -5,16 +5,9 @@ import { useMemo } from "react";
 
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChartTooltip } from "@/components/chart-tooltip";
+import { formatDayLabel } from "./daily-spending-label";
 
 type DailySpendingChartProps = { budget: BudgetActivity };
-
-/** Formats an ISO day string as a compact "Mon D" label. */
-function formatDayLabel(day: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    month: "short",
-    day: "numeric",
-  }).format(new Date(day));
-}
 
 export function DailySpendingChart({ budget }: DailySpendingChartProps) {
   const dailyChartData = useMemo(

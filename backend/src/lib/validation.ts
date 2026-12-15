@@ -85,6 +85,20 @@ export function requirePositiveNumber(value: unknown, field: string) {
   return value;
 }
 
+/** Reads an optional IANA time zone, such as "America/Toronto". Returns undefined if absent. */
+export function parseOptionalTimeZone(value: unknown, field = "timeZone"): string | undefined {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string" || value.length > 64) {
+    throw new AppError(400, `${field} must be a valid IANA time zone`);
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+  } catch {
+    throw new AppError(400, `${field} must be a valid IANA time zone`);
+  }
+  return value;
+}
+
 /** Validates an optional YYYY-MM-DD date that must exist on the calendar. Returns null if absent. */
 export function parseOptionalCalendarDate(value: unknown, field: string): string | null {
   if (value === undefined || value === null || value === "") return null;

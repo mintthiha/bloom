@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   optionalString,
   parseOptionalCalendarDate,
+  parseOptionalTimeZone,
   requireObject,
   requirePositiveNumber,
   requireString,
@@ -133,6 +134,21 @@ describe("requirePositiveNumber", () => {
     expect(() => requirePositiveNumber(1_000_000_000_001, "amount")).toThrow(
       "amount must be at most 1,000,000,000,000"
     );
+  });
+});
+
+describe("parseOptionalTimeZone", () => {
+  it("returns undefined when there is no time zone", () => {
+    expect(parseOptionalTimeZone(undefined)).toBeUndefined();
+    expect(parseOptionalTimeZone("")).toBeUndefined();
+  });
+
+  it("returns a real IANA time zone unchanged", () => {
+    expect(parseOptionalTimeZone("America/Toronto")).toBe("America/Toronto");
+  });
+
+  it.each([["Mars/Olympus"], [42], ["x".repeat(65)]])("throws 400 for %s", (value) => {
+    expect(() => parseOptionalTimeZone(value)).toThrow("timeZone must be a valid IANA time zone");
   });
 });
 

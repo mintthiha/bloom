@@ -17,6 +17,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("budget requests", () => {
+  it("send the browser's time zone, so budgets use the user's own months", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "America/Toronto",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    fetchMock.mockImplementation(() => Promise.resolve(new Response("[]", { status: 200 })));
+
+    await api.getBudgets();
+    await api.getBudgetActivity("budget-1", { start: "a", end: "b" });
+    await api.moveBudgetMoney({ fromBudgetId: "x", toBudgetId: "y", amount: 5, month: "2025-10" });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/bloom/budgets?timeZone=America%2FToronto");
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "/api/bloom/budgets/budget-1/activity?start=a&end=b&timeZone=America%2FToronto"
+    );
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      timeZone: "America/Toronto",
+    });
+    vi.restoreAllMocks();
+  });
+});
+
 describe("api request handling", () => {
   it("calls the proxy and returns the parsed JSON body", async () => {
     fetchMock.mockResolvedValue(

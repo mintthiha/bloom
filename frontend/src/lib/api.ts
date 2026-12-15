@@ -1,4 +1,5 @@
 import type { AvatarColor } from "./initials-avatar";
+import { getBrowserTimeZone } from "./date-range";
 import type { AccentColor } from "./app-accent";
 import type { Currency } from "./currency";
 import {
@@ -846,9 +847,13 @@ export const api = {
     request<NetWorthSnapshot[]>(`/accounts/networth/history?months=${months}`),
   getCategoryBreakdown: (query?: DateRangeQuery) =>
     request<CategoryBreakdownItem[]>(withQuery("/accounts/summary/category-breakdown", query)),
-  getBudgets: (query?: DateRangeQuery) => request<Budget[]>(withQuery("/budgets", query)),
+  // Budgets count spending in the viewer's own months, so their requests carry the time zone.
+  getBudgets: (query?: DateRangeQuery) =>
+    request<Budget[]>(withQuery("/budgets", { ...query, timeZone: getBrowserTimeZone() })),
   getBudgetActivity: (id: string, query?: DateRangeQuery) =>
-    request<BudgetActivity>(withQuery(`/budgets/${id}/activity`, query)),
+    request<BudgetActivity>(
+      withQuery(`/budgets/${id}/activity`, { ...query, timeZone: getBrowserTimeZone() })
+    ),
   listRecurringTransactions: () => request<RecurringTransaction[]>("/recurring"),
   createRecurringTransaction: (input: {
     accountId: string;
@@ -913,7 +918,7 @@ export const api = {
   }) =>
     request<{ fromBudgetId: string; toBudgetId: string; month: string; amount: number }>(
       "/budgets/move",
-      { method: "POST", body: JSON.stringify(input) }
+      { method: "POST", body: JSON.stringify({ ...input, timeZone: getBrowserTimeZone() }) }
     ),
   setBudgetMonthLimit: (id: string, month: string, limit: number) =>
     request<{ budgetId: string; category: string; month: string; limit: number }>(

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { AppError } from "../middleware/errorHandler";
-import { resolveDateRange } from "../lib/date-range";
+import { defaultMonthRange, resolveDateRange } from "../lib/date-range";
+import { resolveLocalBoundary } from "../lib/local-month";
 import { logActivity } from "./activityService";
 import {
   ActivityFieldChange,
@@ -9,7 +10,7 @@ import {
 } from "./activityChanges";
 import {
   computeRolloverForMonth,
-  monthKey,
+  monthKeyInTimeZone,
   type MonthOverride,
   type RolloverMonth,
 } from "../lib/budget-rollover";
@@ -37,6 +38,30 @@ type PeriodRow = {
   limitOverride: number | string | null;
   adjustment: number | string;
 };
+
+/**
+ * Which month a budget request is about, and whose months to count by. Without a time zone,
+ * months are UTC months, as they were before budgets knew the user's time zone.
+ */
+type BudgetMonthInput = {
+  start?: Date;
+  end?: Date;
+  now?: Date;
+  /** A `YYYY-MM` month asked for by name, which wins over `start` and `now`. */
+  month?: string;
+  timeZone?: string;
+};
+
+/** Works out the `YYYY-MM` month and the time zone a budget request is about. */
+function resolveBudgetMonth(input?: BudgetMonthInput) {
+  const timeZone = input?.timeZone ?? "UTC";
+  if (input?.start || input?.end) {
+    resolveDateRange({ start: input.start, end: input.end }); // rejects half or backward ranges
+  }
+  const month =
+    input?.month ?? monthKeyInTimeZone(input?.start ?? input?.now ?? new Date(), timeZone);
+  return { month, timeZone };
+}
 
 type BudgetInput = {
   category?: string;
@@ -66,12 +91,6 @@ function groupOverridesByBudget(rows: PeriodRow[]) {
     byBudget.set(row.budgetId, months);
   }
   return byBudget;
-}
-
-/** First day of the month after `month` (`YYYY-MM`), as a UTC Date, for `< end` history bounds. */
-function nextMonthStart(month: string): Date {
-  const [year, monthNumber] = month.split("-").map(Number);
-  return new Date(Date.UTC(year!, monthNumber!, 1));
 }
 
 /** Shapes a budget record plus its computed envelope figures into the API response object. */
@@ -111,7 +130,8 @@ type BudgetActivityRecord = {
 };
 
 type DailySpendingRow = {
-  day: Date;
+  /** The user's own day, as `YYYY-MM-DD`. */
+  day: string;
   total: number | string;
 };
 
@@ -149,19 +169,23 @@ async function getBudgetRecord(userId: string, budgetId: string) {
 }
 
 /**
- * Loads the per-month spending history and stored overrides for a single budget,
- * up to (but excluding) `endBoundary`, so the rollover chain can be walked.
+ * Loads the per-month spending history and stored overrides for a single budget, up to and
+ * including `targetMonth`, so the rollover chain can be walked. Spending is counted in the user's
+ * own months.
  */
 async function loadBudgetRolloverInputs(
   userId: string,
   budgetId: string,
   category: string,
-  endBoundary: Date
+  targetMonth: string,
+  timeZone: string
 ) {
+  // Grouped by column position: the same expression written twice would get two separate
+  // parameters, and Postgres would not see them as the same grouping.
   const spendingRows = await prisma.$queryRaw<MonthlySpendingRow[]>`
     SELECT
       ${budgetId} AS "budgetId",
-      TO_CHAR(DATE_TRUNC('month', t."effectiveAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS "month",
+      TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') AS "month",
       COALESCE(SUM(t."amount"), 0) AS "total"
     FROM "TransactionLineItem" t
     JOIN "Account" a ON (
@@ -173,13 +197,13 @@ async function loadBudgetRolloverInputs(
       AND a."deletedAt" IS NULL
       AND t."deletedAt" IS NULL
       AND COALESCE(t."category", 'Uncategorized') = ${category}
-      AND t."effectiveAt" < ${endBoundary}
-    GROUP BY DATE_TRUNC('month', t."effectiveAt" AT TIME ZONE 'UTC')
+      AND TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') <= ${targetMonth}
+    GROUP BY 1, 2
   `;
   const periodRows = await prisma.$queryRaw<PeriodRow[]>`
     SELECT "budgetId", TO_CHAR("month", 'YYYY-MM') AS "month", "limitOverride", "adjustment"
     FROM "BudgetPeriod"
-    WHERE "budgetId" = ${budgetId} AND "month" < ${endBoundary}
+    WHERE "budgetId" = ${budgetId} AND TO_CHAR("month", 'YYYY-MM') <= ${targetMonth}
   `;
 
   return {
@@ -190,16 +214,11 @@ async function loadBudgetRolloverInputs(
 }
 
 /**
- * Returns all saved budgets for the current user with this month's spending progress, and what
- * each would carry into next month with rollover on.
+ * Returns all saved budgets for the current user with a month's spending progress, and what each
+ * would carry into next month with rollover on. Spending is counted in the user's own months.
  */
-export async function listBudgets(
-  userId: string,
-  input?: { start?: Date; end?: Date; now?: Date }
-) {
-  const { start } = resolveDateRange(input);
-  const targetMonth = monthKey(start);
-  const endBoundary = nextMonthStart(targetMonth);
+export async function listBudgets(userId: string, input?: BudgetMonthInput) {
+  const { month: targetMonth, timeZone } = resolveBudgetMonth(input);
 
   const budgets = await prisma.$queryRaw<BudgetRecord[]>`
     SELECT "id", "userId", "category", "monthlyLimit", "rolloverEnabled", "createdAt", "updatedAt"
@@ -210,7 +229,7 @@ export async function listBudgets(
   const spendingRows = await prisma.$queryRaw<MonthlySpendingRow[]>`
     SELECT
       b."id" AS "budgetId",
-      TO_CHAR(DATE_TRUNC('month', t."effectiveAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS "month",
+      TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') AS "month",
       COALESCE(SUM(t."amount"), 0) AS "total"
     FROM "CategoryBudget" b
     JOIN "Account" a ON a."userId" = b."userId"
@@ -221,17 +240,17 @@ export async function listBudgets(
         (t."toAccountId" = a."id" AND t."type" = 'DEPOSIT'::"TransactionType" AND a."accountType" = 'CREDIT'::"AccountType")
       )
       AND COALESCE(t."category", 'Uncategorized') = b."category"
-      AND t."effectiveAt" < ${endBoundary}
+      AND TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') <= ${targetMonth}
     WHERE b."userId" = ${userId}
       AND b."deletedAt" IS NULL
       AND a."deletedAt" IS NULL
       AND t."deletedAt" IS NULL
-    GROUP BY b."id", DATE_TRUNC('month', t."effectiveAt" AT TIME ZONE 'UTC')
+    GROUP BY 1, 2
   `;
   const periodRows = await prisma.$queryRaw<PeriodRow[]>`
     SELECT "budgetId", TO_CHAR("month", 'YYYY-MM') AS "month", "limitOverride", "adjustment"
     FROM "BudgetPeriod"
-    WHERE "userId" = ${userId} AND "month" < ${endBoundary}
+    WHERE "userId" = ${userId} AND TO_CHAR("month", 'YYYY-MM') <= ${targetMonth}
   `;
 
   const spendingByBudget = groupSpendingByBudget(spendingRows);
@@ -256,16 +275,23 @@ export async function listBudgets(
 }
 
 /**
- * Returns a single budget plus the current month's matching withdrawals,
- * daily totals, and account totals for drill-down views.
+ * Returns a single budget plus a month's matching withdrawals, daily totals, and account totals
+ * for drill-down views. Without a date range it shows the current month, from the user's own
+ * midnight, and daily totals are the user's own days.
  */
 export async function getBudgetActivity(
   userId: string,
   budgetId: string,
-  input?: { start?: Date; end?: Date; now?: Date }
+  input?: BudgetMonthInput
 ) {
   const budget = await getBudgetRecord(userId, budgetId);
-  const { start, end } = resolveDateRange(input);
+  const { month: targetMonth, timeZone } = resolveBudgetMonth(input);
+  const { start, end } =
+    input?.start && input?.end
+      ? { start: input.start, end: input.end }
+      : timeZone === "UTC"
+        ? defaultMonthRange(input?.now)
+        : await resolveLocalBoundary(targetMonth, 1, timeZone);
   const transactions = await prisma.$queryRaw<BudgetActivityRecord[]>`
     SELECT
       t."id",
@@ -292,7 +318,9 @@ export async function getBudgetActivity(
     ORDER BY t."effectiveAt" DESC, t."createdAt" DESC
   `;
   const dailySpending = await prisma.$queryRaw<DailySpendingRow[]>`
-    SELECT DATE_TRUNC('day', t."effectiveAt") AS "day", COALESCE(SUM(t."amount"), 0) AS "total"
+    SELECT
+      TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS "day",
+      COALESCE(SUM(t."amount"), 0) AS "total"
     FROM "TransactionLineItem" t
     JOIN "Account" a ON (
       (t."fromAccountId" = a."id" AND t."type" = 'WITHDRAWAL'::"TransactionType" AND a."accountType" != 'CREDIT'::"AccountType")
@@ -305,8 +333,8 @@ export async function getBudgetActivity(
       AND COALESCE(t."category", 'Uncategorized') = ${budget.category}
       AND t."effectiveAt" >= ${start}
       AND t."effectiveAt" < ${end}
-    GROUP BY DATE_TRUNC('day', t."effectiveAt")
-    ORDER BY "day" ASC
+    GROUP BY 1
+    ORDER BY 1 ASC
   `;
   const accountTotals = await prisma.$queryRaw<AccountSpendingRow[]>`
     SELECT
@@ -347,12 +375,12 @@ export async function getBudgetActivity(
     0
   );
 
-  const targetMonth = monthKey(start);
   const { spendingByMonth, overridesByMonth } = await loadBudgetRolloverInputs(
     userId,
     budget.id,
     budget.category,
-    nextMonthStart(targetMonth)
+    targetMonth,
+    timeZone
   );
   // Keep the headline spent in step with the transactions actually listed above.
   spendingByMonth.set(targetMonth, currentSpending);
@@ -509,7 +537,13 @@ export async function setRolloverEnabled(userId: string, budgetId: string, enabl
  */
 export async function moveBudgetMoney(
   userId: string,
-  input: { fromBudgetId: string; toBudgetId: string; month?: string; amount: number }
+  input: {
+    fromBudgetId: string;
+    toBudgetId: string;
+    month?: string;
+    amount: number;
+    timeZone?: string;
+  }
 ) {
   const { fromBudgetId, toBudgetId, amount } = input;
 
@@ -520,11 +554,11 @@ export async function moveBudgetMoney(
     throw new AppError(400, "Amount must be a positive number");
   }
 
-  const targetMonth = input.month ?? monthKey(new Date());
+  const timeZone = input.timeZone ?? "UTC";
+  const targetMonth = input.month ?? monthKeyInTimeZone(new Date(), timeZone);
   if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
     throw new AppError(400, "month must be in YYYY-MM format");
   }
-  const endBoundary = nextMonthStart(targetMonth);
 
   const source = await getBudgetRecord(userId, fromBudgetId);
   const destination = await getBudgetRecord(userId, toBudgetId);
@@ -533,7 +567,8 @@ export async function moveBudgetMoney(
     userId,
     source.id,
     source.category,
-    endBoundary
+    targetMonth,
+    timeZone
   );
   const sourceRollover = computeRolloverForMonth({
     targetMonth,

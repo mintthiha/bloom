@@ -15,6 +15,17 @@ vi.mock("@prisma/client", () => ({
 const { logActivityMock } = vi.hoisted(() => ({ logActivityMock: vi.fn() }));
 vi.mock("./activityService", () => ({ logActivity: logActivityMock }));
 
+/** A plain budget record, as the database returns it. */
+const groceriesBudget = {
+  id: "budget-1",
+  userId: "user-1",
+  category: "Groceries",
+  monthlyLimit: 500,
+  rolloverEnabled: false,
+  createdAt: new Date("2025-01-01T00:00:00.000Z"),
+  updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+};
+
 describe("budgetService", () => {
   beforeEach(() => {
     prismaMock.$queryRaw.mockReset();
@@ -250,8 +261,8 @@ describe("budgetService", () => {
         },
       ])
       .mockResolvedValueOnce([
-        { day: new Date("2026-04-02T00:00:00.000Z"), total: "20" },
-        { day: new Date("2026-04-08T00:00:00.000Z"), total: 49 },
+        { day: "2026-04-02", total: "20" },
+        { day: "2026-04-08", total: 49 },
       ])
       .mockResolvedValueOnce([
         {
@@ -290,8 +301,8 @@ describe("budgetService", () => {
       expect.objectContaining({ id: "txn-1", amount: 20, accountName: "Spending Account" }),
     ]);
     expect(result.dailySpending).toEqual([
-      { day: new Date("2026-04-02T00:00:00.000Z"), total: 20 },
-      { day: new Date("2026-04-08T00:00:00.000Z"), total: 49 },
+      { day: "2026-04-02", total: 20 },
+      { day: "2026-04-08", total: 49 },
     ]);
     expect(result.accountTotals).toEqual([
       expect.objectContaining({ accountId: "account-1", accountName: "Main", total: 49 }),
@@ -301,6 +312,77 @@ describe("budgetService", () => {
         total: 20,
       }),
     ]);
+  });
+
+  it("counts spending by the user's own months when given their time zone", async () => {
+    const { listBudgets } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([groceriesBudget])
+      .mockResolvedValueOnce([{ budgetId: "budget-1", month: "2025-10", total: 350 }])
+      .mockResolvedValueOnce([]);
+
+    // 02:00 UTC on November 1 is still the evening of October 31 in Toronto.
+    const [budget] = await listBudgets("user-1", {
+      now: new Date("2025-11-01T02:00:00.000Z"),
+      timeZone: "America/Toronto",
+    });
+
+    expect(budget).toMatchObject({ month: "2025-10", currentSpending: 350 });
+    const spendingQueryValues = prismaMock.$queryRaw.mock.calls[1]!.slice(1);
+    expect(spendingQueryValues).toContain("America/Toronto");
+    expect(spendingQueryValues).toContain("2025-10");
+  });
+
+  it("stays on UTC months when no time zone is given", async () => {
+    const { listBudgets } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([groceriesBudget])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const [budget] = await listBudgets("user-1", { now: new Date("2025-11-01T02:00:00.000Z") });
+
+    expect(budget!.month).toBe("2025-11");
+    expect(prismaMock.$queryRaw.mock.calls[1]!.slice(1)).toContain("UTC");
+  });
+
+  it("reads a month asked for by name", async () => {
+    const { listBudgets } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([groceriesBudget])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const [budget] = await listBudgets("user-1", { month: "2025-10", timeZone: "Asia/Tokyo" });
+
+    expect(budget!.month).toBe("2025-10");
+  });
+
+  it("shows a budget's current month in the user's time zone, from their own midnight", async () => {
+    const { getBudgetActivity } = await import("./budgetService");
+    const torontoOctober = {
+      start: new Date("2025-10-01T04:00:00.000Z"),
+      end: new Date("2025-11-01T04:00:00.000Z"),
+    };
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([groceriesBudget]) // the budget
+      .mockResolvedValueOnce([torontoOctober]) // the month's local boundaries
+      .mockResolvedValueOnce([]) // transactions
+      .mockResolvedValueOnce([]) // daily totals
+      .mockResolvedValueOnce([]) // account totals
+      .mockResolvedValueOnce([]) // rollover history
+      .mockResolvedValueOnce([]); // overrides
+
+    const result = await getBudgetActivity("user-1", "budget-1", {
+      now: new Date("2025-11-01T02:00:00.000Z"),
+      timeZone: "America/Toronto",
+    });
+
+    expect(result.month).toBe("2025-10");
+    const transactionQueryValues = prismaMock.$queryRaw.mock.calls[2]!.slice(1);
+    expect(transactionQueryValues).toContainEqual(torontoOctober.start);
+    expect(transactionQueryValues).toContainEqual(torontoOctober.end);
+    expect(prismaMock.$queryRaw.mock.calls[3]!.slice(1)).toContain("America/Toronto");
   });
 
   it("toggles rollover and returns 404 for an unknown budget", async () => {

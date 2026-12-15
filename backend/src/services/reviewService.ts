@@ -4,6 +4,7 @@
 import { randomUUID } from "crypto";
 import { AppError } from "../middleware/errorHandler";
 import prisma from "../lib/prisma";
+import { resolveLocalBoundary } from "../lib/local-month";
 import { getMonthlySummary } from "./accountService";
 import { listBudgets } from "./budgetService";
 import { logActivity } from "./activityService";
@@ -33,25 +34,6 @@ const STREAK_LOOKBACK_MONTHS = 24;
 function requireMonthKey(month: string) {
   const problem = findMonthKeyProblem(month);
   if (problem) throw new AppError(400, problem);
-}
-
-/**
- * Resolves local-midnight boundaries for a `[startMonth, startMonth + monthSpan)` window in the
- * given IANA time zone. Postgres does the zone math so DST transitions are handled correctly.
- * The month count is cast to int because Prisma binds JS numbers as bigint, and
- * `make_interval` has no bigint overload.
- */
-async function resolveLocalBoundary(
-  startMonth: string,
-  monthSpan: number,
-  timeZone: string
-): Promise<Boundary> {
-  const rows = await prisma.$queryRaw<Boundary[]>`
-    SELECT
-      (${`${startMonth}-01`}::timestamp AT TIME ZONE ${timeZone}) AS "start",
-      ((${`${startMonth}-01`}::timestamp + make_interval(months => ${monthSpan}::int)) AT TIME ZONE ${timeZone}) AS "end"
-  `;
-  return rows[0]!;
 }
 
 /** A purchase row: a withdrawal from a cash account or a charge on a credit card. */
@@ -213,12 +195,9 @@ export async function getMonthlyReview(userId: string, month: string, timeZone: 
     getMonthlySummary(userId, previousBoundary),
     countTransactions(userId, boundary),
     selectBiggestExpense(userId, boundary),
-    // Budgets bucket spending by UTC month, so they are asked for by their own month key.
-    listBudgets(userId, { start: utcMonthStart(month), end: utcMonthStart(nextMonth) }),
-    listBudgets(userId, {
-      start: utcMonthStart(nextMonth),
-      end: utcMonthStart(shiftMonthKey(month, 2)),
-    }),
+    // Budgets count spending in the same time zone, so their months match the rest of the review.
+    listBudgets(userId, { month, timeZone }),
+    listBudgets(userId, { month: nextMonth, timeZone }),
     selectGoalBalancesAcross(userId, boundary),
     selectCompletedReviews(userId),
   ]);
