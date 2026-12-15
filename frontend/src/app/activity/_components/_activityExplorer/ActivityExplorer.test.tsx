@@ -21,12 +21,16 @@ vi.mock("./ActivityFilterBar", () => ({
   ActivityFilterBar: (props: {
     onGroupChange: (v: string) => void;
     onActionChange: (v: string) => void;
+    onFromChange: (v: string) => void;
+    onToChange: (v: string) => void;
     onClear: () => void;
     onRefresh: () => void;
   }) => (
     <div>
       <button onClick={() => props.onGroupChange("BUDGET")}>set-group</button>
       <button onClick={() => props.onActionChange("DELETED")}>set-action</button>
+      <button onClick={() => props.onFromChange("2026-03-10")}>set-from</button>
+      <button onClick={() => props.onToChange("2026-03-12")}>set-to</button>
       <button onClick={props.onClear}>clear-filters</button>
       <button onClick={props.onRefresh}>refresh</button>
     </div>
@@ -100,6 +104,32 @@ describe("ActivityExplorer", () => {
     await waitFor(() =>
       expect(apiMock.listActivityLogs).toHaveBeenLastCalledWith(
         expect.objectContaining({ action: "DELETED", offset: 0 })
+      )
+    );
+  });
+
+  it("filters from the start of the viewer's own day", async () => {
+    render(<ActivityExplorer />);
+    await screen.findByText("Showing 1–2 of 2 events");
+
+    fireEvent.click(screen.getByRole("button", { name: "set-from" }));
+
+    await waitFor(() =>
+      expect(apiMock.listActivityLogs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ start: new Date(2026, 2, 10).toISOString(), end: undefined })
+      )
+    );
+  });
+
+  it("filters up to the end of the viewer's own day", async () => {
+    render(<ActivityExplorer />);
+    await screen.findByText("Showing 1–2 of 2 events");
+
+    fireEvent.click(screen.getByRole("button", { name: "set-to" }));
+
+    await waitFor(() =>
+      expect(apiMock.listActivityLogs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ start: undefined, end: new Date(2026, 2, 13).toISOString() })
       )
     );
   });

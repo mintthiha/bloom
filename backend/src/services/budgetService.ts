@@ -190,7 +190,8 @@ async function loadBudgetRolloverInputs(
 }
 
 /**
- * Returns all saved budgets for the current user with this month's spending progress.
+ * Returns all saved budgets for the current user with this month's spending progress, and what
+ * each would carry into next month with rollover on.
  */
 export async function listBudgets(
   userId: string,
@@ -237,14 +238,20 @@ export async function listBudgets(
   const overridesByBudget = groupOverridesByBudget(periodRows);
 
   return budgets.map((budget) => {
-    const rollover = computeRolloverForMonth({
+    const history = {
       targetMonth,
-      rolloverEnabled: budget.rolloverEnabled,
       templateLimit: Number(budget.monthlyLimit),
       spendingByMonth: spendingByBudget.get(budget.id) ?? new Map(),
       overridesByMonth: overridesByBudget.get(budget.id) ?? new Map(),
+    };
+    const rollover = computeRolloverForMonth({
+      ...history,
+      rolloverEnabled: budget.rolloverEnabled,
     });
-    return toBudgetResponse(budget, rollover);
+    // What turning rollover on would carry. It counts earlier months too, so it can be less than
+    // what is left this month, which is why the monthly review can't simply promise to keep that.
+    const withRollover = computeRolloverForMonth({ ...history, rolloverEnabled: true });
+    return { ...toBudgetResponse(budget, rollover), carryOutWithRollover: withRollover.carryOut };
   });
 }
 

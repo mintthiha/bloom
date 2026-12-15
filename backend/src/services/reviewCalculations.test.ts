@@ -21,6 +21,14 @@ describe("isValidMonthKey", () => {
     expect(isValidMonthKey("2026-12")).toBe(true);
   });
 
+  it("rejects years before 2000 and after 2100", () => {
+    expect(isValidMonthKey("2000-01")).toBe(true);
+    expect(isValidMonthKey("2100-12")).toBe(true);
+    for (const value of ["0000-01", "1999-12", "2101-01"]) {
+      expect(isValidMonthKey(value)).toBe(false);
+    }
+  });
+
   it("rejects month 00, month 13, and other shapes", () => {
     for (const value of ["2026-00", "2026-13", "2026-1", "26-10", "2026-10-01", ""]) {
       expect(isValidMonthKey(value)).toBe(false);

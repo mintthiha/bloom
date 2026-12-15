@@ -382,6 +382,8 @@ export type ReviewBudget = {
   isOverBudget: boolean;
   rolloverEnabled: boolean;
   carryOut: number;
+  /** What rollover would carry into next month; earlier months count too. */
+  carryOutWithRollover: number;
   nextMonthLimit: number;
   templateLimit: number;
 };
@@ -629,6 +631,7 @@ export type ActivityGroupKey =
   | "RECURRING"
   | "MANUAL_ENTRY"
   | "CATEGORIZATION_RULE"
+  | "CATEGORY"
   | "PROFILE";
 
 /** Lifecycle action the activity list can filter by; matches a `_ACTION` type suffix. */

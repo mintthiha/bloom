@@ -67,29 +67,59 @@ describe("describeBudgetResults", () => {
   });
 });
 
+/** A budget without rollover, with what it has left and what rollover would carry instead. */
+function withoutRollover(remaining: number, carryOutWithRollover: number) {
+  return { rolloverEnabled: false, carryOut: remaining, remaining, carryOutWithRollover };
+}
+
 describe("describeCarryOut", () => {
   it("with rollover: leftover rolls forward, overspend comes out, zero carries nothing", () => {
     expect(
-      describeCarryOut({ rolloverEnabled: true, carryOut: 50, remaining: 50 }, "November", money)
+      describeCarryOut(
+        { rolloverEnabled: true, carryOut: 50, remaining: 50, carryOutWithRollover: 50 },
+        "November",
+        money
+      )
     ).toBe("$50.00 rolls into November");
     expect(
-      describeCarryOut({ rolloverEnabled: true, carryOut: -60, remaining: -60 }, "November", money)
+      describeCarryOut(
+        { rolloverEnabled: true, carryOut: -60, remaining: -60, carryOutWithRollover: -60 },
+        "November",
+        money
+      )
     ).toBe("$60.00 overspend comes out of November");
     expect(
-      describeCarryOut({ rolloverEnabled: true, carryOut: 0, remaining: 0 }, "November", money)
+      describeCarryOut(
+        { rolloverEnabled: true, carryOut: 0, remaining: 0, carryOutWithRollover: 0 },
+        "November",
+        money
+      )
     ).toBe("Nothing carries into November");
   });
 
   it("without rollover: nudges to keep leftovers, and resets overspend", () => {
-    expect(
-      describeCarryOut({ rolloverEnabled: false, carryOut: 50, remaining: 50 }, "November", money)
-    ).toBe("$50.00 unspent — turn on rollover to keep it");
-    expect(
-      describeCarryOut({ rolloverEnabled: false, carryOut: -60, remaining: -60 }, "November", money)
-    ).toBe("Over by $60.00 — starts fresh in November");
-    expect(
-      describeCarryOut({ rolloverEnabled: false, carryOut: 0, remaining: 0 }, "November", money)
-    ).toBe("Starts fresh in November");
+    expect(describeCarryOut(withoutRollover(50, 50), "November", money)).toBe(
+      "$50.00 unspent — turn on rollover to keep it"
+    );
+    expect(describeCarryOut(withoutRollover(-60, -60), "November", money)).toBe(
+      "Over by $60.00 — starts fresh in November"
+    );
+    expect(describeCarryOut(withoutRollover(0, 0), "November", money)).toBe(
+      "Starts fresh in November"
+    );
+  });
+
+  it("without rollover: only promises what rollover would really carry", () => {
+    // Rollover also counts earlier months, so their overspending can eat into this month's leftover.
+    expect(describeCarryOut(withoutRollover(50, 20), "November", money)).toBe(
+      "$50.00 unspent — turn on rollover to carry $20.00 into November"
+    );
+    expect(describeCarryOut(withoutRollover(50, 80), "November", money)).toBe(
+      "$50.00 unspent — turn on rollover to carry $80.00 into November"
+    );
+    expect(describeCarryOut(withoutRollover(50, -150), "November", money)).toBe(
+      "$50.00 unspent — starts fresh in November"
+    );
   });
 });
 

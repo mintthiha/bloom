@@ -74,6 +74,7 @@ function makeReview(overrides: Partial<MonthlyReview> = {}): MonthlyReview {
         isOverBudget: false,
         rolloverEnabled: true,
         carryOut: 50,
+        carryOutWithRollover: 50,
         nextMonthLimit: 400,
         templateLimit: 400,
       },

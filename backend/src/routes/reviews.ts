@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { AppError } from "../middleware/errorHandler";
 import * as reviewService from "../services/reviewService";
+import { findMonthKeyProblem } from "../services/reviewCalculations";
 
 const router = Router();
 
@@ -27,12 +28,11 @@ function parseTimeZone(value: unknown): string {
   return value;
 }
 
-/** Reads a required `YYYY-MM` month from the query or path. */
+/** Reads a required `YYYY-MM` month, in a year Bloom can review, from the query or path. */
 function parseMonth(value: unknown): string {
-  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
-    throw new AppError(400, "month must be in YYYY-MM format");
-  }
-  return value;
+  const problem = findMonthKeyProblem(value);
+  if (problem) throw new AppError(400, problem);
+  return value as string;
 }
 
 router.get("/monthly", async (req: Request, res: Response, next: NextFunction) => {

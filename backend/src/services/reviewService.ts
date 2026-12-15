@@ -6,7 +6,6 @@ import { AppError } from "../middleware/errorHandler";
 import prisma from "../lib/prisma";
 import { getMonthlySummary } from "./accountService";
 import { listBudgets } from "./budgetService";
-import { listSavingsGoals } from "./savingsGoalService";
 import { logActivity } from "./activityService";
 import {
   compareCategorySpending,
@@ -15,7 +14,9 @@ import {
   computeReviewStreak,
   computeSavingsRate,
   fillYearMonths,
-  isValidMonthKey,
+  findMonthKeyProblem,
+  FIRST_REVIEWABLE_YEAR,
+  LAST_REVIEWABLE_YEAR,
   pickYearHighlights,
   shiftMonthKey,
   summarizeBudgetResults,
@@ -28,9 +29,10 @@ type Boundary = { start: Date; end: Date };
 /** How many past reviews are loaded to compute the streak (two years is plenty). */
 const STREAK_LOOKBACK_MONTHS = 24;
 
-/** Validates a `YYYY-MM` key, throwing 400 otherwise. */
+/** Validates a `YYYY-MM` key in a year Bloom can review, throwing 400 otherwise. */
 function requireMonthKey(month: string) {
-  if (!isValidMonthKey(month)) throw new AppError(400, "month must be in YYYY-MM format");
+  const problem = findMonthKeyProblem(month);
+  if (problem) throw new AppError(400, problem);
 }
 
 /**
@@ -108,7 +110,8 @@ async function countTransactions(userId: string, boundary: Boundary): Promise<nu
 /**
  * Reads each live savings goal's linked-account balance at the start and end of the window, using
  * the running balance of the last transaction before each boundary (the same order balance replay
- * uses). A goal created after the window ended is left out.
+ * uses). A goal created after the window ended is left out. `wasReachedThisMonth` means reached
+ * during the window, whether that is a month or a year.
  */
 async function selectGoalBalancesAcross(userId: string, boundary: Boundary) {
   type GoalBalanceRow = {
@@ -117,12 +120,14 @@ async function selectGoalBalancesAcross(userId: string, boundary: Boundary) {
     targetAmount: string;
     balanceAtStart: string;
     balanceAtEnd: string;
+    createdAt: Date;
   };
   const rows = await prisma.$queryRaw<GoalBalanceRow[]>`
     SELECT
       g."id",
       g."name",
       g."targetAmount",
+      g."createdAt",
       COALESCE((
         SELECT t."balanceAfter" FROM "Transaction" t
         WHERE t."deletedAt" IS NULL
@@ -163,6 +168,7 @@ async function selectGoalBalancesAcross(userId: string, boundary: Boundary) {
       targetAmount,
       balanceAtStart,
       balanceAtEnd,
+      createdAt: row.createdAt,
       ...computeGoalMonthProgress(targetAmount, balanceAtStart, balanceAtEnd),
     };
   });
@@ -255,6 +261,7 @@ export async function getMonthlyReview(userId: string, month: string, timeZone: 
         isOverBudget: budget.isOverBudget,
         rolloverEnabled: budget.rolloverEnabled,
         carryOut: budget.carryOut,
+        carryOutWithRollover: budget.carryOutWithRollover,
         nextMonthLimit: nextMonthBudget?.limit ?? budget.monthlyLimit,
         templateLimit: budget.monthlyLimit,
       };
@@ -397,7 +404,7 @@ export async function getYearInReview(
   timeZone: string,
   now = new Date()
 ) {
-  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+  if (!Number.isInteger(year) || year < FIRST_REVIEWABLE_YEAR || year > LAST_REVIEWABLE_YEAR) {
     throw new AppError(400, "year must be a four-digit year");
   }
   const boundary = await resolveLocalBoundary(`${year}-01`, 12, timeZone);
@@ -410,7 +417,7 @@ export async function getYearInReview(
       selectBiggestExpense(userId, boundary),
       selectTopMerchant(userId, boundary),
       countYearReviews(userId, year),
-      listSavingsGoals(userId),
+      selectGoalBalancesAcross(userId, boundary),
     ]);
 
   const months = fillYearMonths(year, monthRows);
@@ -433,8 +440,12 @@ export async function getYearInReview(
     biggestExpense,
     topMerchant,
     reviewsCompleted: reviewCount,
+    // A goal belongs to the year it was reached in: crossed its target that year, or was set up that
+    // year for money already saved. Today's balance would credit it to every year, past ones too.
     goalsReached: goals
-      .filter((goal) => goal.targetAmount > 0 && goal.currentBalance >= goal.targetAmount)
+      .filter(
+        (goal) => goal.isReached && (goal.wasReachedThisMonth || goal.createdAt >= boundary.start)
+      )
       .map((goal) => goal.name),
   };
 }

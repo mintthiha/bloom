@@ -14,15 +14,13 @@ import { ActivityTable } from "./ActivityTable";
 
 const PAGE_SIZE = 25;
 
-/** Converts a native date-input value ("YYYY-MM-DD") to an ISO string at UTC midnight. */
-function dateInputToIso(value: string): string {
-  return new Date(`${value}T00:00:00.000Z`).toISOString();
-}
-
-/** Converts a "to" date-input value to the exclusive end of that day (next midnight, UTC). */
-function endDateInputToIso(value: string): string {
-  const start = new Date(`${value}T00:00:00.000Z`);
-  return new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString();
+/**
+ * Converts a native date-input value ("YYYY-MM-DD") to the viewer's own midnight, as an ISO string,
+ * so the filter uses the same days as the times in the list. `dayOffset` 1 gives the next midnight.
+ */
+function localMidnightToIso(value: string, dayOffset = 0): string {
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  return new Date(year, month - 1, day + dayOffset).toISOString();
 }
 
 /**
@@ -60,7 +58,6 @@ export function ActivityExplorer() {
     let cancelled = false;
     setLoading(true);
 
-    const withinDateRange = Boolean(from && to);
     api
       .listActivityLogs({
         limit: PAGE_SIZE,
@@ -69,8 +66,8 @@ export function ActivityExplorer() {
         group: (group || undefined) as ActivityGroupKey | undefined,
         action: (action || undefined) as ActivityActionKey | undefined,
         sort,
-        start: withinDateRange ? dateInputToIso(from) : undefined,
-        end: withinDateRange ? endDateInputToIso(to) : undefined,
+        start: from ? localMidnightToIso(from) : undefined,
+        end: to ? localMidnightToIso(to, 1) : undefined,
       })
       .then((nextResult) => {
         if (!cancelled) setResult(nextResult);

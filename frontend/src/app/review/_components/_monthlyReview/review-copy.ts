@@ -45,10 +45,11 @@ export function describeBudgetResults(results: MonthlyReview["budgetResults"]): 
 
 /**
  * Says what happens to an envelope's leftover (or overspend) next month, which depends on whether
- * rollover is on — the decision the review asks the user to confirm.
+ * rollover is on — the decision the review asks the user to confirm. With rollover off, it only
+ * suggests turning it on for what rollover would really carry, since earlier months count too.
  */
 export function describeCarryOut(
-  budget: Pick<ReviewBudget, "rolloverEnabled" | "carryOut" | "remaining">,
+  budget: Pick<ReviewBudget, "rolloverEnabled" | "carryOut" | "remaining" | "carryOutWithRollover">,
   nextMonthName: string,
   formatMoney: (amount: number) => string
 ): string {
@@ -60,7 +61,14 @@ export function describeCarryOut(
     return `Nothing carries into ${nextMonthName}`;
   }
   if (budget.remaining > 0) {
-    return `${formatMoney(budget.remaining)} unspent — turn on rollover to keep it`;
+    const unspent = `${formatMoney(budget.remaining)} unspent`;
+    if (budget.carryOutWithRollover === budget.remaining) {
+      return `${unspent} — turn on rollover to keep it`;
+    }
+    if (budget.carryOutWithRollover > 0) {
+      return `${unspent} — turn on rollover to carry ${formatMoney(budget.carryOutWithRollover)} into ${nextMonthName}`;
+    }
+    return `${unspent} — starts fresh in ${nextMonthName}`;
   }
   if (budget.remaining < 0) {
     return `Over by ${formatMoney(Math.abs(budget.remaining))} — starts fresh in ${nextMonthName}`;

@@ -40,6 +40,9 @@ export const ACTIVITY_META: Record<string, { label: string; color: string; icon:
   CATEGORIZATION_RULE_UPDATED: { label: "Rule updated", color: "#a78bfa", icon: "✎" },
   CATEGORIZATION_RULE_DELETED: { label: "Rule deleted", color: "var(--negative-soft)", icon: "×" },
   CATEGORIZATION_RULE_RESTORED: { label: "Rule restored", color: "#34d399", icon: "↺" },
+  CATEGORY_CREATED: { label: "Category created", color: "var(--positive)", icon: "+" },
+  CATEGORY_UPDATED: { label: "Category updated", color: "#a78bfa", icon: "✎" },
+  CATEGORY_DELETED: { label: "Category deleted", color: "var(--negative-soft)", icon: "×" },
   PROFILE_UPDATED: { label: "Profile updated", color: "#a78bfa", icon: "✎" },
   PROFILE_REMINDERS_UPDATED: { label: "Reminder preferences updated", color: "#a78bfa", icon: "✎" },
   PROFILE_FINANCIAL_UPDATED: { label: "Financial profile updated", color: "#a78bfa", icon: "✎" },
@@ -64,6 +67,7 @@ export const ACTIVITY_GROUP_OPTIONS: { value: ActivityGroupKey; label: string }[
   { value: "RECURRING", label: "Recurring" },
   { value: "MANUAL_ENTRY", label: "Manual entries" },
   { value: "CATEGORIZATION_RULE", label: "Categorization rules" },
+  { value: "CATEGORY", label: "Categories" },
   { value: "PROFILE", label: "Profile" },
 ];
 

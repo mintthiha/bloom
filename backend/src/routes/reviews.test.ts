@@ -59,6 +59,13 @@ describe("review routes", () => {
     expect(serviceMock.getMonthlyReview).not.toHaveBeenCalled();
   });
 
+  it("rejects a month before 2000 before calling the service", async () => {
+    const response = await authed("get", "/api/reviews/monthly?month=0001-01&timeZone=UTC");
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe("month must be between 2000-01 and 2100-12");
+    expect(serviceMock.getMonthlyReview).not.toHaveBeenCalled();
+  });
+
   it("rejects a missing or unknown time zone before calling the service", async () => {
     const missing = await authed("get", "/api/reviews/monthly?month=2026-10");
     const unknown = await authed("get", "/api/reviews/monthly?month=2026-10&timeZone=Mars/Olympus");

@@ -86,6 +86,30 @@ describe("activity routes", () => {
     );
   });
 
+  it.each([
+    ["from a date", "?start=2026-01-01", { start: new Date("2026-01-01"), end: undefined }],
+    ["up to a date", "?end=2026-02-01", { start: undefined, end: new Date("2026-02-01") }],
+  ])("filters %s on its own", async (_description, query, expected) => {
+    const response = await getActivity(query);
+
+    expect(response.status).toBe(200);
+    expect(serviceMock.listActivityLogs).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining(expected)
+    );
+  });
+
+  it("rejects a date it cannot read", async () => {
+    const response = await getActivity("?start=someday");
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe("start must be a valid date");
+  });
+
+  it("accepts the category group", async () => {
+    expect((await getActivity("?group=CATEGORY")).status).toBe(200);
+  });
+
   it("treats an empty search as no search", async () => {
     await getActivity("?search=");
 
@@ -99,12 +123,7 @@ describe("activity routes", () => {
     ["an unknown group", "?group=SECRETS", "group must be one of"],
     ["an unknown action", "?action=EXPLODED", "action must be one of"],
     ["an unknown sort key", "?sort=amount_desc", "sort must be one of"],
-    [
-      "a start date without an end date",
-      "?start=2026-01-01",
-      "start and end must be ISO date strings",
-    ],
-    ["an unparseable date", "?start=yesterday&end=today", "start and end must be valid dates"],
+    ["an unparseable date", "?start=yesterday&end=today", "start must be a valid date"],
   ])("rejects %s before calling the service", async (_description, query, message) => {
     const response = await getActivity(query);
 

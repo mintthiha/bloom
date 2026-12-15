@@ -123,6 +123,31 @@ describe("budgetService", () => {
     ]);
   });
 
+  it("works out what rollover would carry, counting earlier months, while it is off", async () => {
+    const { listBudgets } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([
+        {
+          id: "budget-1",
+          userId: "user-1",
+          category: "Groceries",
+          monthlyLimit: 200,
+          rolloverEnabled: false,
+          createdAt: new Date("2026-04-08T00:00:00.000Z"),
+          updatedAt: new Date("2026-04-08T00:00:00.000Z"),
+        },
+      ])
+      .mockResolvedValueOnce([
+        { budgetId: "budget-1", month: "2026-03", total: 400 },
+        { budgetId: "budget-1", month: "2026-04", total: 150 },
+      ])
+      .mockResolvedValueOnce([]);
+
+    const [budget] = await listBudgets("user-1", { now: new Date("2026-04-08T00:00:00.000Z") });
+
+    expect(budget).toMatchObject({ carryOut: 50, carryOutWithRollover: -150 });
+  });
+
   it("accrues carry-in across months for a rollover-enabled budget", async () => {
     const { listBudgets } = await import("./budgetService");
     prismaMock.$queryRaw

@@ -1,6 +1,5 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { AppError } from "../middleware/errorHandler";
-import { parseDateRangeQuery } from "../lib/date-range";
 import * as activityService from "../services/activityService";
 import { ActivityAction, ActivityGroup, ActivitySortKey } from "../services/activityService";
 
@@ -18,6 +17,7 @@ const VALID_GROUPS: ActivityGroup[] = [
   "RECURRING",
   "MANUAL_ENTRY",
   "CATEGORIZATION_RULE",
+  "CATEGORY",
   "PROFILE",
 ];
 
@@ -36,6 +36,16 @@ const VALID_ACTIONS: ActivityAction[] = [
 
 /** Sort keys the ?sort= query parameter is allowed to take. */
 const VALID_SORT_KEYS: ActivitySortKey[] = ["date_desc", "date_asc"];
+
+/** Reads an optional date from the query, so either end of a date range can be left open. */
+function parseOptionalDate(value: unknown, field: string): Date | undefined {
+  if (value === undefined || value === "") return undefined;
+  const date = typeof value === "string" ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    throw new AppError(400, `${field} must be a valid date`);
+  }
+  return date;
+}
 
 /**
  * GET /api/activity?limit=&offset=&search=&group=&action=&sort=&start=&end=
@@ -67,8 +77,6 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
       throw new AppError(400, "sort must be one of: " + VALID_SORT_KEYS.join(", "));
     }
 
-    const dateRange = parseDateRangeQuery({ start: req.query.start, end: req.query.end });
-
     res.json(
       await activityService.listActivityLogs(userId, {
         limit,
@@ -77,8 +85,8 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
         group: groupParam ? (groupParam as ActivityGroup) : undefined,
         action: actionParam ? (actionParam as ActivityAction) : undefined,
         sort: sortParam ? (sortParam as ActivitySortKey) : undefined,
-        start: dateRange?.start,
-        end: dateRange?.end,
+        start: parseOptionalDate(req.query.start, "start"),
+        end: parseOptionalDate(req.query.end, "end"),
       })
     );
   } catch (err) {

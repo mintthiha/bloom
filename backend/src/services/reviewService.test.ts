@@ -91,6 +91,24 @@ function summary(
   };
 }
 
+/** Builds a goal's balances across a window, as the goal balance query returns them. */
+function goalBalance(
+  name: string,
+  targetAmount: number,
+  balanceAtStart: number,
+  balanceAtEnd: number,
+  createdOn: string
+) {
+  return {
+    id: `goal-${name}`,
+    name,
+    targetAmount: String(targetAmount),
+    balanceAtStart: String(balanceAtStart),
+    balanceAtEnd: String(balanceAtEnd),
+    createdAt: new Date(`${createdOn}T12:00:00Z`),
+  };
+}
+
 /** Builds a budget as listBudgets returns it. */
 function budget(overrides: Record<string, unknown> = {}) {
   return {
@@ -106,6 +124,7 @@ function budget(overrides: Record<string, unknown> = {}) {
     currentSpending: 350,
     remaining: 50,
     carryOut: 50,
+    carryOutWithRollover: 50,
     percentageUsed: 87.5,
     isOverBudget: false,
     ...overrides,
@@ -229,6 +248,7 @@ describe("getMonthlyReview", () => {
       isOverBudget: false,
       rolloverEnabled: true,
       carryOut: 50,
+      carryOutWithRollover: 50,
       nextMonthLimit: 450,
       templateLimit: 400,
     });
@@ -391,6 +411,17 @@ describe("hasCompletedMonthlyReview / hasActivityInMonth", () => {
   });
 });
 
+describe("months Bloom cannot review", () => {
+  it.each(["0000-01", "1999-12", "2101-01"])("rejects %s before querying", async (month) => {
+    await expect(getMonthlyReview("u-1", month, "UTC")).rejects.toMatchObject({
+      statusCode: 400,
+      message: "month must be between 2000-01 and 2100-12",
+    });
+    await expect(completeMonthlyReview("u-1", month)).rejects.toMatchObject({ statusCode: 400 });
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
 describe("getYearInReview", () => {
   it("rejects an implausible year", async () => {
     await expect(getYearInReview("u-1", 1999, "UTC")).rejects.toMatchObject({ statusCode: 400 });
@@ -412,10 +443,19 @@ describe("getYearInReview", () => {
         { category: "Dining", spending: 1300 },
       ])
     );
-    goalMock.listSavingsGoals.mockResolvedValue([
-      { name: "Emergency fund", targetAmount: 1000, currentBalance: 1200 },
-      { name: "Trip", targetAmount: 3000, currentBalance: 500 },
-    ]);
+    answerQueries({
+      transactionCount: 120,
+      yearMonths: [
+        { month: "2026-01", income: "3000", spending: "1000" },
+        { month: "2026-03", income: "3000", spending: "3200" },
+      ],
+      topMerchant: [{ label: "Tim Hortons", visitCount: 41, spending: "184.50" }],
+      reviewCount: 4,
+      goalBalances: [
+        goalBalance("Emergency fund", 1000, 200, 1200, "2025-05-01"),
+        goalBalance("Trip", 3000, 0, 500, "2025-05-01"),
+      ],
+    });
 
     const recap = await getYearInReview(
       "u-1",
@@ -443,6 +483,23 @@ describe("getYearInReview", () => {
     expect(
       prismaMock.$queryRaw.mock.calls.some(([sql]) => String(sql).includes("NetWorthSnapshot"))
     ).toBe(false);
+  });
+
+  it("credits a goal to the year it was reached in, and to no other", async () => {
+    answerQueries({
+      goalBalances: [
+        goalBalance("Reached this year", 1000, 200, 1200, "2025-05-01"),
+        goalBalance("Reached before this year", 500, 900, 900, "2025-05-01"),
+        goalBalance("Set up this year, already reached", 100, 300, 300, "2026-03-01"),
+        goalBalance("Not reached yet", 3000, 0, 500, "2026-03-01"),
+      ],
+    });
+
+    const recap = await getYearInReview("u-1", 2026, "UTC", new Date("2027-02-01T12:00:00Z"));
+
+    expect(recap.goalsReached).toEqual(["Reached this year", "Set up this year, already reached"]);
+    // Goals are read at the year's own boundaries, never at today's balance.
+    expect(goalMock.listSavingsGoals).not.toHaveBeenCalled();
   });
 
   it("marks the year complete once it has ended", async () => {

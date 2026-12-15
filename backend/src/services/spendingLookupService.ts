@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
 import type { SpendingLookupQuery, SpendingLookupResult } from "./chatSpendingLookup";
+import { escapeLikePattern } from "../lib/sql-like";
 
 type SpendingTotalRow = { total: string | null; purchaseCount: bigint | number };
 
@@ -10,11 +11,6 @@ type LargestPurchaseRow = {
   merchant: string | null;
   description: string | null;
 };
-
-/** Escapes LIKE wildcards so a merchant name is matched as typed. */
-function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
-}
 
 /**
  * Adds up the user's spending for a query. "Spending" means what Bloom's monthly summary counts:

@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
 import logger from "../lib/logger";
+import { escapeLikePattern } from "../lib/sql-like";
 
 export type ActivityType =
   | "ACCOUNT_CREATED"
@@ -70,6 +71,7 @@ export type ActivityGroup =
   | "RECURRING"
   | "MANUAL_ENTRY"
   | "CATEGORIZATION_RULE"
+  | "CATEGORY"
   | "PROFILE";
 
 /**
@@ -136,7 +138,7 @@ export function logActivity(
 /**
  * Returns a paginated page of activity log entries for a user, with optional filtering by
  * coarse group, lifecycle action, free-text search over the description, and a created-at
- * date range.
+ * date range, either end of which may be left open.
  */
 export async function listActivityLogs(
   userId: string,
@@ -158,10 +160,12 @@ export async function listActivityLogs(
   }
   const search = filters.search?.trim().toLowerCase();
   if (search) {
-    conditions.push(Prisma.sql`LOWER("description") LIKE ${`%${search}%`}`);
+    conditions.push(Prisma.sql`LOWER("description") LIKE ${`%${escapeLikePattern(search)}%`}`);
   }
-  if (filters.start && filters.end) {
+  if (filters.start) {
     conditions.push(Prisma.sql`"createdAt" >= ${filters.start}`);
+  }
+  if (filters.end) {
     conditions.push(Prisma.sql`"createdAt" < ${filters.end}`);
   }
 

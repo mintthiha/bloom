@@ -155,13 +155,34 @@ describe("listActivityLogs", () => {
     expect(values).toContain(end);
   });
 
-  it("does not bind a date bound when only one end of the range is supplied", async () => {
+  it("filters by one end of the range on its own", async () => {
     mockQuery([], 0);
     const start = new Date("2026-01-01T00:00:00Z");
+    const end = new Date("2026-02-01T00:00:00Z");
 
     await listActivityLogs("u-1", { start });
+    expect(allBoundValues()).toContain(start);
 
-    expect(allBoundValues()).not.toContain(start);
+    prismaMock.$queryRaw.mockReset();
+    mockQuery([], 0);
+    await listActivityLogs("u-1", { end });
+    expect(allBoundValues()).toContain(end);
+  });
+
+  it("searches for %, _ and \\ as they are typed", async () => {
+    mockQuery([], 0);
+
+    await listActivityLogs("u-1", { search: "100%_a\\b" });
+
+    expect(allBoundValues()).toContain("%100\\%\\_a\\\\b%");
+  });
+
+  it("filters category changes without matching categorization rules", async () => {
+    mockQuery([], 0);
+
+    await listActivityLogs("u-1", { group: "CATEGORY" });
+
+    expect(allBoundValues()).toContain("CATEGORY\\_%");
   });
 
   it("accepts the ascending sort key without throwing", async () => {

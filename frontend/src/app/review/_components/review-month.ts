@@ -3,9 +3,15 @@
 
 const MONTH_KEY_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
-/** True for a well-formed `YYYY-MM` key. */
+/** The years Bloom can review, as its server checks them. */
+const FIRST_REVIEWABLE_YEAR = 2000;
+const LAST_REVIEWABLE_YEAR = 2100;
+
+/** True for a well-formed `YYYY-MM` key in a year Bloom can review. */
 export function isValidMonthKey(value: string | null | undefined): value is string {
-  return typeof value === "string" && MONTH_KEY_PATTERN.test(value);
+  if (typeof value !== "string" || !MONTH_KEY_PATTERN.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  return year >= FIRST_REVIEWABLE_YEAR && year <= LAST_REVIEWABLE_YEAR;
 }
 
 /** Shifts a `YYYY-MM` key by whole months (negative goes back), crossing years as needed. */

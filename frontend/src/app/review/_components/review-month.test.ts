@@ -57,6 +57,11 @@ describe("resolveReviewMonth", () => {
     expect(resolveReviewMonth("october", novemberFourth)).toBe("2026-10");
     expect(resolveReviewMonth("2026-12", novemberFourth)).toBe("2026-10");
   });
+
+  it("falls back to last month for a month before 2000, which Bloom cannot review", () => {
+    expect(resolveReviewMonth("0001-01", novemberFourth)).toBe("2026-10");
+    expect(resolveReviewMonth("1999-12", novemberFourth)).toBe("2026-10");
+  });
 });
 
 describe("isCurrentOrFutureMonth", () => {

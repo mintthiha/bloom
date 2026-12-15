@@ -9,9 +9,25 @@ export const TOP_CATEGORY_LIMIT = 5;
 /** The monthly-review reminder shows during the first days of the month that follows. */
 export const REVIEW_REMINDER_WINDOW_DAYS = 7;
 
-/** True for a well-formed `YYYY-MM` month key. */
+/** The years Bloom can review. Dates far outside them cannot be turned into month boundaries. */
+export const FIRST_REVIEWABLE_YEAR = 2000;
+export const LAST_REVIEWABLE_YEAR = 2100;
+
+/** Says what is wrong with a `YYYY-MM` month key, or null when Bloom can review that month. */
+export function findMonthKeyProblem(value: unknown): string | null {
+  if (typeof value !== "string" || !MONTH_KEY_PATTERN.test(value)) {
+    return "month must be in YYYY-MM format";
+  }
+  const year = Number(value.slice(0, 4));
+  if (year < FIRST_REVIEWABLE_YEAR || year > LAST_REVIEWABLE_YEAR) {
+    return `month must be between ${FIRST_REVIEWABLE_YEAR}-01 and ${LAST_REVIEWABLE_YEAR}-12`;
+  }
+  return null;
+}
+
+/** True for a well-formed `YYYY-MM` month key in a year Bloom can review. */
 export function isValidMonthKey(value: string): boolean {
-  return MONTH_KEY_PATTERN.test(value);
+  return findMonthKeyProblem(value) === null;
 }
 
 /** Shifts a `YYYY-MM` key by a whole number of months (negative goes back). */
