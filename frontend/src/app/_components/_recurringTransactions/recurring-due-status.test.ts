@@ -15,6 +15,7 @@ function makeRule(overrides: Partial<RecurringTransaction> = {}): RecurringTrans
     name: "Rent",
     amount: 1200,
     frequency: "MONTHLY",
+    startDate: "2026-07-29T12:00:00.000Z",
     nextRunAt: "2026-07-29T12:00:00.000Z",
     endDate: null,
     active: true,
@@ -32,6 +33,16 @@ describe("getRuleDueStatus", () => {
       nextUpcomingRunAt: new Date("2026-11-29T12:00:00.000Z"),
       endsAfterPending: false,
     });
+  });
+
+  it("counts February for a rule on the 31st", () => {
+    const januaryEnd = "2026-01-31T12:00:00.000Z";
+    const status = getRuleDueStatus(
+      makeRule({ startDate: januaryEnd, nextRunAt: januaryEnd }),
+      new Date("2026-03-15T12:00:00.000Z")
+    );
+    expect(status.pendingOccurrenceCount).toBe(2);
+    expect(status.nextUpcomingRunAt).toEqual(new Date("2026-03-31T12:00:00.000Z"));
   });
 
   it("is not due when the next run date is in the future", () => {

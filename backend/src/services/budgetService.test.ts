@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }));
 
 vi.mock("@prisma/client", () => ({
   PrismaClient: class {
     $queryRaw = prismaMock.$queryRaw;
+    $transaction = prismaMock.$transaction;
   },
 }));
 
@@ -29,6 +32,11 @@ const groceriesBudget = {
 describe("budgetService", () => {
   beforeEach(() => {
     prismaMock.$queryRaw.mockReset();
+    prismaMock.$executeRaw.mockReset();
+    prismaMock.$transaction.mockReset();
+    prismaMock.$transaction.mockImplementation((run: (tx: unknown) => unknown) =>
+      run({ $queryRaw: prismaMock.$queryRaw, $executeRaw: prismaMock.$executeRaw })
+    );
     logActivityMock.mockClear();
   });
 
@@ -428,6 +436,11 @@ describe("budgetService", () => {
       amount: 120,
     });
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(6);
+    // The lock has to come before the first read, or two moves could both see the same money.
+    expect(String(prismaMock.$executeRaw.mock.calls[0]![0])).toContain("pg_advisory_xact_lock");
+    expect(prismaMock.$executeRaw.mock.invocationCallOrder[0]!).toBeLessThan(
+      prismaMock.$queryRaw.mock.invocationCallOrder[0]!
+    );
 
     expect(logActivityMock).toHaveBeenCalledWith(
       "user-1",
@@ -653,6 +666,39 @@ describe("budgetService", () => {
         amount: 10,
       })
     ).rejects.toMatchObject({ statusCode: 400, message: "month must be in YYYY-MM format" });
+  });
+
+  it.each(["2026-00", "2026-13", "0000-01"])(
+    "rejects moveBudgetMoney in %s, which is not a real month, before touching the database",
+    async (month) => {
+      const { moveBudgetMoney } = await import("./budgetService");
+
+      await expect(
+        moveBudgetMoney("user-1", { fromBudgetId: "from", toBudgetId: "to", month, amount: 10 })
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not log a move that failed halfway", async () => {
+    const { moveBudgetMoney } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ ...groceriesBudget, id: "from" }])
+      .mockResolvedValueOnce([{ ...groceriesBudget, id: "to", category: "Dining" }])
+      .mockResolvedValueOnce([]) // history
+      .mockResolvedValueOnce([]) // overrides
+      .mockResolvedValueOnce([]) // upsert source adjustment
+      .mockRejectedValueOnce(new Error("connection lost")); // upsert destination adjustment
+
+    await expect(
+      moveBudgetMoney("user-1", {
+        fromBudgetId: "from",
+        toBudgetId: "to",
+        month: "2026-07",
+        amount: 10,
+      })
+    ).rejects.toThrow("connection lost");
+    expect(logActivityMock).not.toHaveBeenCalled();
   });
 
   describe("setBudgetMonthLimit", () => {

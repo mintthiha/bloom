@@ -1,5 +1,6 @@
-import { RecurringFrequency, RecurringTransaction } from "@/lib/api";
+import { RecurringTransaction } from "@/lib/api";
 import { formatLocalDate } from "@/lib/date-range";
+import { advanceRunDay } from "@/lib/recurring-schedule";
 
 export type OccurrenceStatus = "overdue" | "due-soon" | "upcoming";
 
@@ -18,20 +19,6 @@ export type MonthGroup = {
 const DAYS_AHEAD = 90;
 const MAX_OCCURRENCES_PER_RULE = 12;
 const DUE_SOON_THRESHOLD_DAYS = 7;
-
-/** Advances a YYYY-MM-DD date by one frequency interval. */
-function advanceByFrequency(dateString: string, frequency: RecurringFrequency): string {
-  const [year, month, day] = dateString.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  if (frequency === "WEEKLY") {
-    date.setDate(date.getDate() + 7);
-  } else if (frequency === "BIWEEKLY") {
-    date.setDate(date.getDate() + 14);
-  } else {
-    date.setMonth(date.getMonth() + 1);
-  }
-  return formatLocalDate(date);
-}
 
 /** Returns the number of days between two YYYY-MM-DD strings (target minus base). */
 function daysBetween(baseDateString: string, targetDateString: string): number {
@@ -81,7 +68,7 @@ export function computeUpcomingOccurrences(rules: RecurringTransaction[]): Recur
       });
 
       count++;
-      currentDate = advanceByFrequency(currentDate, rule.frequency);
+      currentDate = advanceRunDay(currentDate, rule.frequency, rule.startDate);
     }
   }
 

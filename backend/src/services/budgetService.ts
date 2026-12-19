@@ -15,6 +15,10 @@ import {
   type RolloverMonth,
 } from "../lib/budget-rollover";
 import prisma from "../lib/prisma";
+import { findMonthKeyProblem } from "./reviewCalculations";
+
+/** The database, or a transaction on it, so a helper can take part in its caller's transaction. */
+type QueryClient = Pick<typeof prisma, "$queryRaw">;
 
 type BudgetRecord = {
   id: string;
@@ -152,8 +156,9 @@ function normalizeCategory(value?: string) {
     .join(" ");
 }
 
-async function getBudgetRecord(userId: string, budgetId: string) {
-  const rows = await prisma.$queryRaw<BudgetRecord[]>`
+/** Loads one live budget of the user's, or throws 404. */
+async function getBudgetRecord(userId: string, budgetId: string, client: QueryClient = prisma) {
+  const rows = await client.$queryRaw<BudgetRecord[]>`
     SELECT "id", "userId", "category", "monthlyLimit", "rolloverEnabled", "createdAt", "updatedAt"
     FROM "CategoryBudget"
     WHERE "id" = ${budgetId} AND "userId" = ${userId} AND "deletedAt" IS NULL
@@ -178,11 +183,12 @@ async function loadBudgetRolloverInputs(
   budgetId: string,
   category: string,
   targetMonth: string,
-  timeZone: string
+  timeZone: string,
+  client: QueryClient = prisma
 ) {
   // Grouped by column position: the same expression written twice would get two separate
   // parameters, and Postgres would not see them as the same grouping.
-  const spendingRows = await prisma.$queryRaw<MonthlySpendingRow[]>`
+  const spendingRows = await client.$queryRaw<MonthlySpendingRow[]>`
     SELECT
       ${budgetId} AS "budgetId",
       TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') AS "month",
@@ -200,7 +206,7 @@ async function loadBudgetRolloverInputs(
       AND TO_CHAR(t."effectiveAt" AT TIME ZONE ${timeZone}, 'YYYY-MM') <= ${targetMonth}
     GROUP BY 1, 2
   `;
-  const periodRows = await prisma.$queryRaw<PeriodRow[]>`
+  const periodRows = await client.$queryRaw<PeriodRow[]>`
     SELECT "budgetId", TO_CHAR("month", 'YYYY-MM') AS "month", "limitOverride", "adjustment"
     FROM "BudgetPeriod"
     WHERE "budgetId" = ${budgetId} AND TO_CHAR("month", 'YYYY-MM') <= ${targetMonth}
@@ -556,34 +562,47 @@ export async function moveBudgetMoney(
 
   const timeZone = input.timeZone ?? "UTC";
   const targetMonth = input.month ?? monthKeyInTimeZone(new Date(), timeZone);
-  if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
-    throw new AppError(400, "month must be in YYYY-MM format");
+  const monthProblem = findMonthKeyProblem(targetMonth);
+  if (monthProblem) {
+    throw new AppError(400, monthProblem);
   }
 
-  const source = await getBudgetRecord(userId, fromBudgetId);
-  const destination = await getBudgetRecord(userId, toBudgetId);
+  // One transaction, so a move can't stop halfway and lose the money. The per-user lock makes
+  // simultaneous moves wait their turn, so each one checks what the previous one left available.
+  const { source, destination } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
 
-  const sourceInputs = await loadBudgetRolloverInputs(
-    userId,
-    source.id,
-    source.category,
-    targetMonth,
-    timeZone
-  );
-  const sourceRollover = computeRolloverForMonth({
-    targetMonth,
-    rolloverEnabled: source.rolloverEnabled,
-    templateLimit: Number(source.monthlyLimit),
-    ...sourceInputs,
+    const source = await getBudgetRecord(userId, fromBudgetId, tx);
+    const destination = await getBudgetRecord(userId, toBudgetId, tx);
+
+    const sourceInputs = await loadBudgetRolloverInputs(
+      userId,
+      source.id,
+      source.category,
+      targetMonth,
+      timeZone,
+      tx
+    );
+    const sourceRollover = computeRolloverForMonth({
+      targetMonth,
+      rolloverEnabled: source.rolloverEnabled,
+      templateLimit: Number(source.monthlyLimit),
+      ...sourceInputs,
+    });
+    if (amount > sourceRollover.available) {
+      throw new AppError(
+        400,
+        `Only ${sourceRollover.available} is available in ${source.category}`
+      );
+    }
+
+    const monthStart = `${targetMonth}-01`;
+    await applyBudgetAdjustment(tx, userId, source.id, monthStart, -amount);
+    await applyBudgetAdjustment(tx, userId, destination.id, monthStart, amount);
+    return { source, destination };
   });
-  if (amount > sourceRollover.available) {
-    throw new AppError(400, `Only ${sourceRollover.available} is available in ${source.category}`);
-  }
 
-  const monthStart = `${targetMonth}-01`;
-  await applyBudgetAdjustment(userId, source.id, monthStart, -amount);
-  await applyBudgetAdjustment(userId, destination.id, monthStart, amount);
-
+  // Logged after commit so a rolled-back move never shows up in the activity history.
   logActivity(
     userId,
     "BUDGET_UPDATED",
@@ -613,8 +632,9 @@ export async function setBudgetMonthLimit(
   month: string,
   limit: number
 ) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-    throw new AppError(400, "month must be in YYYY-MM format");
+  const monthProblem = findMonthKeyProblem(month);
+  if (monthProblem) {
+    throw new AppError(400, monthProblem);
   }
   if (!Number.isFinite(limit) || limit <= 0) {
     throw new AppError(400, "Limit must be a positive number");
@@ -641,12 +661,13 @@ export async function setBudgetMonthLimit(
 
 /** Adds `delta` to a budget's adjustment for a month, creating the period row on first move. */
 async function applyBudgetAdjustment(
+  client: QueryClient,
   userId: string,
   budgetId: string,
   monthStart: string,
   delta: number
 ) {
-  await prisma.$queryRaw`
+  await client.$queryRaw`
     INSERT INTO "BudgetPeriod" ("id", "budgetId", "userId", "month", "adjustment", "createdAt", "updatedAt")
     VALUES (${randomUUID()}, ${budgetId}, ${userId}, ${monthStart}::date, ${delta}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     ON CONFLICT ("budgetId", "month")

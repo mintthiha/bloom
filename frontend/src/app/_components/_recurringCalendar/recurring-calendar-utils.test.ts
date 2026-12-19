@@ -84,6 +84,17 @@ describe("computeUpcomingOccurrences", () => {
     expect(result.map((o) => o.occurrenceDate)).toEqual(["2026-05-15", "2026-06-15", "2026-07-15"]);
   });
 
+  it("shows a rule on the 31st on the last day of a shorter month", () => {
+    const rule = makeRule({
+      frequency: "MONTHLY",
+      startDate: "2026-05-31T00:00:00.000Z",
+      nextRunAt: "2026-05-31T00:00:00.000Z",
+    });
+    const result = computeUpcomingOccurrences([rule]);
+
+    expect(result.map((o) => o.occurrenceDate)).toEqual(["2026-05-31", "2026-06-30", "2026-07-31"]);
+  });
+
   it("generates WEEKLY occurrences advancing by 7 days each time", () => {
     const rule = makeRule({ frequency: "WEEKLY", nextRunAt: "2026-05-20T00:00:00.000Z" });
     const result = computeUpcomingOccurrences([rule]);

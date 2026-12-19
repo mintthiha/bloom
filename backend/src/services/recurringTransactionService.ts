@@ -88,7 +88,7 @@ function calculateNextRunAt(input: {
     return new Date(input.startDate);
   }
 
-  return advanceRunDate(input.lastRunAt, input.frequency);
+  return advanceRunDate(input.lastRunAt, input.frequency, input.startDate);
 }
 
 /** Loads one live rule with its account labels; `client` lets a transaction reuse it. */
@@ -677,7 +677,7 @@ async function applyDueRecurringTransactionsLocked(
         });
 
         lastRunAt = new Date(nextRunAt);
-        nextRunAt = advanceRunDate(nextRunAt, rule.frequency);
+        nextRunAt = advanceRunDate(nextRunAt, rule.frequency, rule.startDate);
       } catch (error) {
         const message =
           error instanceof Error ? error.message : "Failed to apply recurring transaction";

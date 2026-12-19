@@ -1,5 +1,6 @@
-import { Account, RecurringFrequency, RecurringTransaction } from "@/lib/api";
+import { Account, RecurringTransaction } from "@/lib/api";
 import { formatLocalDate } from "@/lib/date-range";
+import { advanceRunDay } from "@/lib/recurring-schedule";
 
 /** A single upcoming bill occurrence contributing to the "still due" total. */
 export type SafeToSpendBillItem = {
@@ -26,20 +27,6 @@ const LIQUID_ACCOUNT_TYPES = new Set(["CHEQUING", "SAVINGS"]);
 // Safety bound on occurrence expansion so a stale rule can never spin the loop indefinitely.
 const MAX_OCCURRENCES_PER_RULE = 60;
 
-/** Advances a YYYY-MM-DD date by one frequency interval, preserving local-calendar boundaries. */
-function advanceByFrequency(dateString: string, frequency: RecurringFrequency): string {
-  const [year, month, day] = dateString.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  if (frequency === "WEEKLY") {
-    date.setDate(date.getDate() + 7);
-  } else if (frequency === "BIWEEKLY") {
-    date.setDate(date.getDate() + 14);
-  } else {
-    date.setMonth(date.getMonth() + 1);
-  }
-  return formatLocalDate(date);
-}
-
 /**
  * Lists a rule's occurrence dates that fall inside [today, cutoff] inclusive. Expansion starts at
  * the rule's next run and skips any dates before today, so a lapsed rule can't stack stale overdue
@@ -53,7 +40,7 @@ function occurrencesInWindow(rule: RecurringTransaction, today: string, cutoff: 
   while (currentDate <= cutoff && count < MAX_OCCURRENCES_PER_RULE) {
     if (rule.endDate && currentDate > rule.endDate.slice(0, 10)) break;
     if (currentDate >= today) dates.push(currentDate);
-    currentDate = advanceByFrequency(currentDate, rule.frequency);
+    currentDate = advanceRunDay(currentDate, rule.frequency, rule.startDate);
     count++;
   }
 

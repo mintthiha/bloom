@@ -1,4 +1,5 @@
-import type { RecurringFrequency, RecurringTransaction } from "@/lib/api";
+import type { RecurringTransaction } from "@/lib/api";
+import { advanceRunDate } from "@/lib/recurring-schedule";
 
 /** Safety cap so a years-old weekly rule can't loop for long; the UI shows "N+" past it. */
 export const MAX_COUNTED_OCCURRENCES = 100;
@@ -18,15 +19,6 @@ export type RuleDueStatus = {
   endsAfterPending: boolean;
 };
 
-/** One frequency step forward, using the same UTC arithmetic as the backend's apply-due loop. */
-function advanceRunDate(date: Date, frequency: RecurringFrequency): Date {
-  const next = new Date(date);
-  if (frequency === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
-  else if (frequency === "BIWEEKLY") next.setUTCDate(next.getUTCDate() + 14);
-  else next.setUTCMonth(next.getUTCMonth() + 1);
-  return next;
-}
-
 /**
  * Whether a rule is due and how many occurrences have piled up since its next run date,
  * mirroring the backend: only active rules apply, and occurrences after the end date don't count.
@@ -41,6 +33,7 @@ export function getRuleDueStatus(rule: RecurringTransaction, now: Date): RuleDue
   };
   if (!rule.active) return notDue;
 
+  const startDate = new Date(rule.startDate);
   const endDate = rule.endDate ? new Date(rule.endDate) : null;
   let occurrence = new Date(rule.nextRunAt);
   let pendingOccurrenceCount = 0;
@@ -50,7 +43,7 @@ export function getRuleDueStatus(rule: RecurringTransaction, now: Date): RuleDue
     pendingOccurrenceCount < MAX_COUNTED_OCCURRENCES
   ) {
     pendingOccurrenceCount += 1;
-    occurrence = advanceRunDate(occurrence, rule.frequency);
+    occurrence = advanceRunDate(occurrence, rule.frequency, startDate);
   }
 
   if (pendingOccurrenceCount === 0) return notDue;
