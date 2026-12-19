@@ -4,6 +4,7 @@ import {
   enumerateMonths,
   monthKey,
   monthKeyInTimeZone,
+  movableAmount,
 } from "./budget-rollover";
 
 describe("budget-rollover", () => {
@@ -121,4 +122,20 @@ it("propagates a manual adjustment through the rollover chain into later months"
   // Jun: limit 100, adjustment +50 → available 150, spent 100 → carryOut 50
   // Jul: carryIn 50, limit 100 → available 150
   expect(result).toMatchObject({ carryIn: 50, available: 150, adjustment: 0 });
+});
+
+describe("movableAmount", () => {
+  it("is what is left after spending", () => {
+    expect(movableAmount({ carryOut: 50 })).toBe(50);
+  });
+
+  it("is zero for an envelope that is used up or overspent", () => {
+    expect(movableAmount({ carryOut: 0 })).toBe(0);
+    expect(movableAmount({ carryOut: -25 })).toBe(0);
+  });
+
+  it("rounds away floating point noise", () => {
+    expect(300 - 249.9).not.toBe(50.1);
+    expect(movableAmount({ carryOut: 300 - 249.9 })).toBe(50.1);
+  });
 });

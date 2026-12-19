@@ -11,6 +11,7 @@ import {
 import {
   computeRolloverForMonth,
   monthKeyInTimeZone,
+  movableAmount,
   type MonthOverride,
   type RolloverMonth,
 } from "../lib/budget-rollover";
@@ -538,8 +539,8 @@ export async function setRolloverEnabled(userId: string, budgetId: string, enabl
 
 /**
  * Moves money between two envelopes for a given month by recording offsetting
- * per-month adjustments. Rejects a move larger than the source's available
- * balance so an envelope can't be pushed negative by hand.
+ * per-month adjustments. Rejects a move larger than what the source has left
+ * after spending, so an envelope can't be pushed over budget by hand.
  */
 export async function moveBudgetMoney(
   userId: string,
@@ -589,10 +590,14 @@ export async function moveBudgetMoney(
       templateLimit: Number(source.monthlyLimit),
       ...sourceInputs,
     });
-    if (amount > sourceRollover.available) {
+    const leftToMove = movableAmount(sourceRollover);
+    if (leftToMove === 0) {
+      throw new AppError(400, `Nothing is left to move in ${source.category}`);
+    }
+    if (amount > leftToMove) {
       throw new AppError(
         400,
-        `Only ${sourceRollover.available} is available in ${source.category}`
+        `Only $${leftToMove.toFixed(2)} is left to move in ${source.category}`
       );
     }
 

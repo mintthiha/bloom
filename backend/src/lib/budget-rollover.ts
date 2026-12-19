@@ -116,3 +116,11 @@ export function computeRolloverForMonth(params: {
   // enumerateMonths always includes targetMonth, so result is guaranteed set.
   return result!;
 }
+
+/**
+ * How much of an envelope can still be moved elsewhere: what is left after spending, never below
+ * zero. Rounded to cents, or 300 - 249.90 would leave a hair less than 50.10 to move.
+ */
+export function movableAmount(rollover: Pick<RolloverMonth, "carryOut">): number {
+  return Math.max(0, Math.round(rollover.carryOut * 100) / 100);
+}

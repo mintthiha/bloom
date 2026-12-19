@@ -457,7 +457,7 @@ describe("budgetService", () => {
     );
   });
 
-  it("rejects a move larger than the source envelope's available balance", async () => {
+  it("rejects moving money the source envelope has already spent", async () => {
     const { moveBudgetMoney } = await import("./budgetService");
     const source = {
       id: "from",
@@ -479,9 +479,34 @@ describe("budgetService", () => {
         fromBudgetId: "from",
         toBudgetId: "to",
         month: "2026-07",
-        amount: 500,
+        amount: 150.01, // under the 200 limit, but 50 of that is spent
       })
-    ).rejects.toMatchObject({ statusCode: 400 });
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Only $150.00 is left to move in Dining",
+    });
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(4); // no adjustment was written
+  });
+
+  it("rejects any move from an overspent envelope", async () => {
+    const { moveBudgetMoney } = await import("./budgetService");
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ ...groceriesBudget, id: "from" }])
+      .mockResolvedValueOnce([{ ...groceriesBudget, id: "to", category: "Dining" }])
+      .mockResolvedValueOnce([{ budgetId: "from", month: "2026-07", total: 520 }]) // history
+      .mockResolvedValueOnce([]); // overrides
+
+    await expect(
+      moveBudgetMoney("user-1", {
+        fromBudgetId: "from",
+        toBudgetId: "to",
+        month: "2026-07",
+        amount: 1,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Nothing is left to move in Groceries",
+    });
   });
 
   it("rejects moving money to the same envelope", async () => {

@@ -31,15 +31,24 @@ const fieldStyle = {
 } as const;
 
 /**
- * Lets the user move part of one envelope's available balance into another for
+ * Lets the user move what one envelope has left after spending into another for
  * the current month. Backed by an AlertDialog trigger; refreshes on success.
  */
 export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Props) {
   const destinations = budgets.filter((budget) => budget.id !== sourceBudget.id);
   const [open, setOpen] = useState(false);
-  const [destinationId, setDestinationId] = useState(destinations[0]?.id ?? "");
+  const [chosenDestinationId, setChosenDestinationId] = useState<string | null>(null);
+  // Falls back to the first envelope, which the list shows until the user picks one. Worked out on
+  // every render, because envelopes can be added or deleted while this card is on screen.
+  const destinationId =
+    destinations.find((budget) => budget.id === chosenDestinationId)?.id ??
+    destinations[0]?.id ??
+    "";
   const [amount, setAmount] = useState("");
   const [moving, setMoving] = useState(false);
+  // Rounded to cents and floored at zero, the same limit the backend enforces.
+  const leftToMove = Math.max(0, Math.round(sourceBudget.remaining * 100) / 100);
+  const hasMoneyToMove = leftToMove > 0;
 
   /** Validates the amount/destination and posts the transfer between envelopes. */
   async function handleMove(event: React.MouseEvent) {
@@ -52,6 +61,10 @@ export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Prop
     }
     if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
       toast.error("Enter a valid amount");
+      return;
+    }
+    if (parsedAmount > leftToMove) {
+      toast.error(`Only ${formatCurrency(leftToMove)} left to move`);
       return;
     }
 
@@ -108,8 +121,9 @@ export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Prop
             <AlertDialogHeader>
               <AlertDialogTitle>Move money from {sourceBudget.category}</AlertDialogTitle>
               <AlertDialogDescription>
-                {formatCurrency(sourceBudget.available)} available this month. Move part of it into
-                another envelope.
+                {hasMoneyToMove
+                  ? `${formatCurrency(leftToMove)} left to move this month. Move some or all of it into another envelope.`
+                  : "Nothing left to move this month. It has all been spent or moved."}
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -118,7 +132,7 @@ export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Prop
             >
               <select
                 value={destinationId}
-                onChange={(event) => setDestinationId(event.target.value)}
+                onChange={(event) => setChosenDestinationId(event.target.value)}
                 aria-label="Destination envelope"
                 style={fieldStyle}
               >
@@ -131,6 +145,8 @@ export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Prop
               <input
                 type="number"
                 min="0.01"
+                max={leftToMove}
+                disabled={!hasMoneyToMove}
                 step="0.01"
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
@@ -147,7 +163,7 @@ export function MoveBudgetMoneyDialog({ sourceBudget, budgets, onChanged }: Prop
               <AlertDialogAction
                 type="button"
                 onClick={(event) => handleMove(event)}
-                disabled={moving}
+                disabled={moving || !hasMoneyToMove}
               >
                 {moving ? "Moving..." : "Move"}
               </AlertDialogAction>
