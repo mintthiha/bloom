@@ -56,7 +56,7 @@ describe("ExportCsvButton", () => {
 
     await waitFor(() =>
       expect(apiMock.listTransactions).toHaveBeenCalledWith(
-        expect.objectContaining({ account: "a-1", type: "DEPOSIT", search: "coffee", limit: 3 })
+        expect.objectContaining({ account: "a-1", type: "DEPOSIT", search: "coffee", page: 1 })
       )
     );
     expect(globalThis.URL.createObjectURL).toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import prisma from "../lib/prisma";
+import { escapeLikePattern } from "../lib/sql-like";
 
 export type TransactionSearchResult = {
   id: string;
@@ -30,7 +31,7 @@ export async function searchTransactions(
   query: string,
   limit: number = 20
 ): Promise<TransactionSearchResult[]> {
-  const searchPattern = `%${query.toLowerCase()}%`;
+  const searchPattern = `%${escapeLikePattern(query.toLowerCase())}%`;
   const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 50);
 
   const rows = await prisma.$queryRaw<RawRow[]>`

@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
-import { api, Transaction, TransactionSortKey } from "@/lib/api";
+import { Transaction, TransactionSortKey } from "@/lib/api";
 import { transactionListItemsToCsv, buildTransactionsExportFilename } from "@/lib/transactions-csv";
 import { downloadTextFile } from "@/lib/download-file";
+import { fetchAllTransactions } from "./fetch-all-transactions";
 
 interface ExportCsvButtonProps {
   total: number;
@@ -29,24 +30,22 @@ export function ExportCsvButton({
 }: ExportCsvButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
 
-  /** Fetches the full result set (bypassing pagination) and downloads it as a CSV file. */
+  /** Fetches every page of the result set and downloads it as a CSV file. */
   async function handleExport() {
     if (total === 0 || isExporting) return;
     setIsExporting(true);
     try {
-      const result = await api.listTransactions({
+      const transactions = await fetchAllTransactions({
         account: accountId || undefined,
         type: (type || undefined) as Transaction["type"] | undefined,
         search: search || undefined,
         sort,
-        page: 1,
-        limit: total,
         start,
         end,
       });
       downloadTextFile(
         buildTransactionsExportFilename(),
-        transactionListItemsToCsv(result.rows),
+        transactionListItemsToCsv(transactions),
         "text/csv"
       );
     } catch {

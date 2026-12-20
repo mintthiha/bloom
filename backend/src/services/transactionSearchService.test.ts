@@ -103,6 +103,14 @@ describe("searchTransactions", () => {
     expect(values[1]).toBe("%coffee%");
   });
 
+  it("escapes LIKE wildcards so they are matched as typed", async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([]);
+
+    await searchTransactions("u-1", "50%_A\\B");
+
+    expect(getQueryValues()[1]).toBe("%50\\%\\_a\\\\b%");
+  });
+
   it("clamps a too-large limit down to 50", async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([]);
 

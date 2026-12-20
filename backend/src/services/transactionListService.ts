@@ -1,5 +1,6 @@
 import { Prisma, TransactionType } from "@prisma/client";
 import prisma from "../lib/prisma";
+import { escapeLikePattern } from "../lib/sql-like";
 
 /** One row of the cross-account transaction list, joined to the single account it affects. */
 export type TransactionListItem = {
@@ -46,12 +47,15 @@ type RawRow = Omit<TransactionListItem, "amount"> & { amount: number | string };
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 
-/** Maps each sort key to a safe, static ORDER BY fragment (never interpolates user input). */
+/**
+ * Maps each sort key to a safe, static ORDER BY fragment (never interpolates user input). Each ends
+ * in the unique id, so tied rows keep one order and no page repeats or skips any of them.
+ */
 const ORDER_BY_BY_SORT: Record<TransactionSortKey, Prisma.Sql> = {
-  date_desc: Prisma.sql`t."effectiveAt" DESC, t."createdAt" DESC`,
-  date_asc: Prisma.sql`t."effectiveAt" ASC, t."createdAt" ASC`,
-  amount_desc: Prisma.sql`t."amount" DESC, t."effectiveAt" DESC`,
-  amount_asc: Prisma.sql`t."amount" ASC, t."effectiveAt" DESC`,
+  date_desc: Prisma.sql`t."effectiveAt" DESC, t."createdAt" DESC, t."id" DESC`,
+  date_asc: Prisma.sql`t."effectiveAt" ASC, t."createdAt" ASC, t."id" ASC`,
+  amount_desc: Prisma.sql`t."amount" DESC, t."effectiveAt" DESC, t."id" DESC`,
+  amount_asc: Prisma.sql`t."amount" ASC, t."effectiveAt" DESC, t."id" DESC`,
 };
 
 /**
@@ -93,7 +97,7 @@ export async function listTransactions(
   }
   const search = filters.search?.trim().toLowerCase();
   if (search) {
-    const pattern = `%${search}%`;
+    const pattern = `%${escapeLikePattern(search)}%`;
     conditions.push(
       Prisma.sql`(
         LOWER(t."description") LIKE ${pattern}

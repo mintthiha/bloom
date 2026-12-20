@@ -13,6 +13,7 @@ export const KIND_ACCENT: Record<NotificationKind, string> = {
   GOAL_REACHED: "var(--positive)",
   GOAL_MILESTONE: "var(--positive)",
   SUBSCRIPTION_PRICE: "#f59e0b",
+  MONTHLY_REVIEW: "#3b82f6",
 };
 
 /** Returns whole days from `today` to `dueDate` (both YYYY-MM-DD); negative when overdue. */

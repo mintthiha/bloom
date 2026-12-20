@@ -206,7 +206,8 @@ export type NotificationKind =
   | "BUDGET_OVERSPEND"
   | "GOAL_REACHED"
   | "GOAL_MILESTONE"
-  | "SUBSCRIPTION_PRICE";
+  | "SUBSCRIPTION_PRICE"
+  | "MONTHLY_REVIEW";
 export type NotificationStatus = "UNREAD" | "READ" | "DISMISSED";
 
 /** A single in-app notification (bill reminders and account alerts). */

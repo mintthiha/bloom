@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listTransactions } from "./transactionListService";
 
@@ -153,5 +154,26 @@ describe("listTransactions", () => {
       const result = await listTransactions("u-1", { sort });
       expect(result.rows).toEqual([]);
     }
+  });
+
+  it("breaks ties by id in every sort, so pages never repeat or skip a transaction", async () => {
+    for (const sort of ["date_desc", "date_asc", "amount_desc", "amount_asc"] as const) {
+      prismaMock.$queryRaw.mockClear();
+      mockQuery([], 0);
+
+      await listTransactions("u-1", { sort });
+
+      const dataQuery = prismaMock.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+      expect(dataQuery.sql).toMatch(/ORDER BY [^\n]*, t\."id" (ASC|DESC)\s+LIMIT/);
+    }
+  });
+
+  it("escapes LIKE wildcards in the search so they are matched as typed", async () => {
+    mockQuery([], 0);
+
+    await listTransactions("u-1", { search: "50%_A\\B" });
+
+    const dataQuery = prismaMock.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(dataQuery.values).toContain("%50\\%\\_a\\\\b%");
   });
 });

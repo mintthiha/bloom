@@ -1,5 +1,6 @@
 "use client";
 import {
+  CalendarCheck,
   CalendarClock,
   PartyPopper,
   PieChart,
@@ -35,6 +36,7 @@ const KIND_ICON: Record<NotificationKind, LucideIcon> = {
   GOAL_REACHED: PartyPopper,
   GOAL_MILESTONE: PartyPopper,
   SUBSCRIPTION_PRICE: TrendingUp,
+  MONTHLY_REVIEW: CalendarCheck,
 };
 
 /** A single notification row: kind icon, title/body, due label, and dismiss control. */
