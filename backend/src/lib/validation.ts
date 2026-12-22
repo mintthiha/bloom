@@ -69,7 +69,7 @@ export function optionalString(
 }
 
 /** Far above any real amount, and low enough that balances and totals still fit their database columns. */
-const MAX_MONEY_AMOUNT = 1_000_000_000_000;
+export const MAX_MONEY_AMOUNT = 1_000_000_000_000;
 
 /** Validates an amount of money: a positive number that isn't too large to store. */
 export function requirePositiveNumber(value: unknown, field: string) {
@@ -97,6 +97,20 @@ export function parseOptionalTimeZone(value: unknown, field = "timeZone"): strin
     throw new AppError(400, `${field} must be a valid IANA time zone`);
   }
   return value;
+}
+
+/**
+ * False when the value starts with a YYYY-MM-DD day that isn't on the calendar, such as February
+ * 31, which `new Date` would quietly roll over into March. Other date formats pass.
+ */
+export function hasRealCalendarDay(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return true;
+  const [year, month, day] = match.slice(1).map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
 }
 
 /** Validates an optional YYYY-MM-DD date that must exist on the calendar. Returns null if absent. */

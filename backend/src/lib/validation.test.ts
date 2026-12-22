@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasRealCalendarDay,
   optionalString,
   parseOptionalCalendarDate,
   parseOptionalTimeZone,
@@ -150,6 +151,22 @@ describe("parseOptionalTimeZone", () => {
   it.each([["Mars/Olympus"], [42], ["x".repeat(65)]])("throws 400 for %s", (value) => {
     expect(() => parseOptionalTimeZone(value)).toThrow("timeZone must be a valid IANA time zone");
   });
+});
+
+describe("hasRealCalendarDay", () => {
+  it.each(["2026-01-15", "2028-02-29", "2026-01-15T23:30:00-05:00", "01/15/2026"])(
+    "accepts %s",
+    (value) => {
+      expect(hasRealCalendarDay(value)).toBe(true);
+    }
+  );
+
+  it.each(["2026-02-31", "2027-02-29", "2026-04-31T10:00:00Z", "2026-00-10"])(
+    "rejects %s, whose day is not on the calendar",
+    (value) => {
+      expect(hasRealCalendarDay(value)).toBe(false);
+    }
+  );
 });
 
 describe("parseOptionalCalendarDate", () => {

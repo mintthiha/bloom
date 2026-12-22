@@ -554,6 +554,42 @@ describe("account routes", () => {
       expect(serviceMock.importTransactions).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [
+        "a date that is not on the calendar",
+        { date: "2026-02-31" },
+        "Row 1: date must be a real date",
+      ],
+      ["less than a cent", { amount: 0.001 }, "Row 1: amount must be at least 0.01"],
+      [
+        "an amount too large to store",
+        { amount: 1_000_000_000_000_000 },
+        "Row 1: amount must be at most 1,000,000,000,000",
+      ],
+    ])("rejects a row with %s before calling the service", async (_problem, change, error) => {
+      const response = await request(app)
+        .post("/api/accounts/account-1/import")
+        .set("X-Internal-Secret", INTERNAL_SECRET)
+        .set("X-User-Id", "user-1")
+        .send({ rows: [{ ...validRow, ...change }] });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe(error);
+      expect(serviceMock.importTransactions).not.toHaveBeenCalled();
+    });
+
+    it("accepts February 29 in a leap year", async () => {
+      serviceMock.importTransactions.mockResolvedValue({ imported: 1, account: { id: "a-1" } });
+
+      const response = await request(app)
+        .post("/api/accounts/account-1/import")
+        .set("X-Internal-Secret", INTERNAL_SECRET)
+        .set("X-User-Id", "user-1")
+        .send({ rows: [{ ...validRow, date: "2028-02-29" }] });
+
+      expect(response.status).toBe(200);
+    });
+
     it("rejects more than 500 rows before calling the service", async () => {
       const response = await request(app)
         .post("/api/accounts/account-1/import")

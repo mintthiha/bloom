@@ -5,6 +5,8 @@ import { AppError } from "../middleware/errorHandler";
 import { parseDateRangeQuery } from "../lib/date-range";
 import { normalizeAccountColor, normalizeAccountIcon } from "../services/accountOptions";
 import {
+  hasRealCalendarDay,
+  MAX_MONEY_AMOUNT,
   optionalString,
   requireObject,
   requirePositiveNumber,
@@ -294,10 +296,25 @@ function parseImportRows(rawBody: unknown): accountService.ImportRow[] {
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new AppError(400, `Row ${i + 1}: amount must be a positive number`);
     }
+    // Amounts are stored to the cent, so anything that rounds to $0 would become an empty row.
+    const amountInDollars = Math.round(amount * 100) / 100;
+    if (amountInDollars < 0.01) {
+      throw new AppError(400, `Row ${i + 1}: amount must be at least 0.01`);
+    }
+    if (amountInDollars > MAX_MONEY_AMOUNT) {
+      throw new AppError(
+        400,
+        `Row ${i + 1}: amount must be at most ${MAX_MONEY_AMOUNT.toLocaleString("en-US")}`
+      );
+    }
 
-    const effectiveAt = new Date(String(r.date ?? ""));
+    const rawDate = String(r.date ?? "");
+    const effectiveAt = new Date(rawDate);
     if (Number.isNaN(effectiveAt.getTime())) {
       throw new AppError(400, `Row ${i + 1}: date must be a valid date`);
+    }
+    if (!hasRealCalendarDay(rawDate)) {
+      throw new AppError(400, `Row ${i + 1}: date must be a real date`);
     }
 
     if (r.allowDuplicate !== undefined && typeof r.allowDuplicate !== "boolean") {
@@ -306,7 +323,7 @@ function parseImportRows(rawBody: unknown): accountService.ImportRow[] {
 
     return {
       type: rawType as "DEPOSIT" | "WITHDRAWAL",
-      amount: Math.round(amount * 100) / 100,
+      amount: amountInDollars,
       effectiveAt,
       description: typeof r.description === "string" ? r.description : undefined,
       merchant: typeof r.merchant === "string" ? r.merchant : undefined,

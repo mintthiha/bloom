@@ -201,7 +201,7 @@ export async function getMonthlyTrends(userId: string, months: number = 6) {
  * When includeUndated is true, entries without a date are included (used for the current month).
  * Historical months only include entries with an explicit date on or before the last day of that month.
  */
-async function computeManualTotalsForMonth(
+export async function computeManualTotalsForMonth(
   userId: string,
   month: string,
   includeUndated: boolean

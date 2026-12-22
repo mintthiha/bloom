@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import { AppError } from "../../middleware/errorHandler";
 import prisma from "../../lib/prisma";
 import { logActivity } from "../activityService";
+import { computeManualTotalsForMonth } from "./accountAnalytics";
 import { accountLabel, replayAccountBalances } from "./accountRecords";
 import type { AccountRecord } from "./accountRecords";
 import { getAccount } from "./accountLifecycle";
@@ -35,15 +36,45 @@ export type ImportBatchSummary = {
   latestEffectiveAt: Date;
 };
 
+/** True when any of the user's live transactions is dated on or before the end of the month. */
+async function hasTransactionsByMonthEnd(userId: string, month: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<{ exists: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1
+      FROM "Transaction" t
+      WHERE t."deletedAt" IS NULL
+        AND t."effectiveAt" < (${`${month}-01`}::date + INTERVAL '1 month')
+        AND EXISTS (
+          SELECT 1 FROM "Account" a
+          WHERE a."userId" = ${userId}
+            AND a."deletedAt" IS NULL
+            AND a."id" IN (t."toAccountId", t."fromAccountId")
+        )
+    ) AS "exists"
+  `;
+  return rows[0]?.exists === true;
+}
+
+/** The account's balance at the end of the latest month before `month`, or 0 if none. */
+function findBalanceCarriedInto(month: string, monthBalances: Map<string, number>): number {
+  const earlierMonths = [...monthBalances.keys()].filter((other) => other < month).sort();
+  const latestEarlierMonth = earlierMonths[earlierMonths.length - 1];
+  return latestEarlierMonth === undefined ? 0 : monthBalances.get(latestEarlierMonth)!;
+}
+
 /**
  * Backfills NetWorthSnapshot records for each calendar month that has transactions
  * on the imported account. Uses the last balanceAfter in each month as the
- * month-end balance, combined with the current balances of all other accounts.
+ * month-end balance, combined with the current balances of all other accounts and the manual
+ * entries dated by then. `monthsToRefresh` are months that may have lost all their transactions
+ * (an undone import): each takes the balance carried into it, or loses its snapshot if nothing
+ * was tracked by then.
  */
 async function backfillNetWorthSnapshots(
   userId: string,
   accountId: string,
-  accountType: AccountType
+  accountType: AccountType,
+  monthsToRefresh: string[] = []
 ) {
   type MonthEndRow = { month: string; balanceAfter: string };
   const rows = await prisma.$queryRaw<MonthEndRow[]>`
@@ -66,6 +97,20 @@ async function backfillNetWorthSnapshots(
       monthBalances.set(row.month, Number(row.balanceAfter));
     }
   }
+
+  // Matches the month recordNetWorthSnapshot keeps current, which is never deleted here.
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const transactionMonthBalances = new Map(monthBalances);
+  for (const month of monthsToRefresh) {
+    if (monthBalances.has(month)) continue;
+    if (month !== currentMonth && !(await hasTransactionsByMonthEnd(userId, month))) {
+      await prisma.$queryRaw`
+        DELETE FROM "NetWorthSnapshot" WHERE "userId" = ${userId} AND "month" = ${month}
+      `;
+      continue;
+    }
+    monthBalances.set(month, findBalanceCarriedInto(month, transactionMonthBalances));
+  }
   if (monthBalances.size === 0) return;
 
   const otherAccounts = await prisma.$queryRaw<AccountRecord[]>`
@@ -81,17 +126,27 @@ async function backfillNetWorthSnapshots(
     .reduce((sum, a) => sum + Number(a.balance), 0);
 
   for (const [month, balance] of monthBalances) {
-    const totalAssets = accountType === AccountType.CREDIT ? otherAssets : otherAssets + balance;
-    const totalDebt = accountType === AccountType.CREDIT ? otherDebt + balance : otherDebt;
+    // Undated manual entries count only toward the current month, as in recordNetWorthSnapshot.
+    const { manualAssets, manualLiabilities } = await computeManualTotalsForMonth(
+      userId,
+      month,
+      month === currentMonth
+    );
+    const accountAssets = accountType === AccountType.CREDIT ? otherAssets : otherAssets + balance;
+    const accountDebt = accountType === AccountType.CREDIT ? otherDebt + balance : otherDebt;
+    const totalAssets = accountAssets + manualAssets;
+    const totalDebt = accountDebt + manualLiabilities;
     const netWorth = totalAssets - totalDebt;
     const id = randomUUID();
     await prisma.$queryRaw`
-      INSERT INTO "NetWorthSnapshot" ("id", "userId", "month", "netWorth", "totalAssets", "totalDebt", "createdAt", "updatedAt")
-      VALUES (${id}, ${userId}, ${month}, ${netWorth}, ${totalAssets}, ${totalDebt}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      INSERT INTO "NetWorthSnapshot" ("id", "userId", "month", "netWorth", "totalAssets", "totalDebt", "manualAssets", "manualLiabilities", "createdAt", "updatedAt")
+      VALUES (${id}, ${userId}, ${month}, ${netWorth}, ${totalAssets}, ${totalDebt}, ${manualAssets}, ${manualLiabilities}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       ON CONFLICT ("userId", "month") DO UPDATE
       SET "netWorth" = EXCLUDED."netWorth",
           "totalAssets" = EXCLUDED."totalAssets",
           "totalDebt" = EXCLUDED."totalDebt",
+          "manualAssets" = EXCLUDED."manualAssets",
+          "manualLiabilities" = EXCLUDED."manualLiabilities",
           "updatedAt" = CURRENT_TIMESTAMP
     `;
   }
@@ -236,14 +291,21 @@ export async function listImportBatches(
 
 /**
  * Undoes a whole CSV import: soft-deletes every live transaction it wrote to this account, then
- * replays balances and refreshes net-worth snapshots. Negative balances are allowed during the
- * replay because the import itself allowed them.
+ * replays balances and refreshes net-worth snapshots, including months only the import covered.
+ * Negative balances are allowed during the replay because the import itself allowed them.
  * Throws 404 if the account is not the user's or the import has nothing left to undo.
  */
 export async function undoImportBatch(userId: string, accountId: string, importBatchId: string) {
   const account = await getAccount(userId, accountId);
 
-  const removed = await prisma.$transaction(async (tx) => {
+  const { removed, undoneMonths } = await prisma.$transaction(async (tx) => {
+    const monthRows = await tx.$queryRaw<{ month: string }[]>`
+      SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', "effectiveAt"), 'YYYY-MM') AS month
+      FROM "Transaction"
+      WHERE "importBatchId" = ${importBatchId}
+        AND "deletedAt" IS NULL
+        AND ("toAccountId" = ${accountId} OR "fromAccountId" = ${accountId})
+    `;
     const { count } = await tx.transaction.updateMany({
       where: {
         importBatchId,
@@ -254,10 +316,15 @@ export async function undoImportBatch(userId: string, accountId: string, importB
     });
     if (count === 0) throw new AppError(404, "Import not found");
     await replayAccountBalances(tx as Prisma.TransactionClient, accountId);
-    return count;
+    return { removed: count, undoneMonths: monthRows.map((row) => row.month) };
   });
 
-  await backfillNetWorthSnapshots(userId, accountId, account.accountType as AccountType);
+  await backfillNetWorthSnapshots(
+    userId,
+    accountId,
+    account.accountType as AccountType,
+    undoneMonths
+  );
 
   const accountAfterUndo = await getAccount(userId, accountId);
   logActivity(

@@ -1326,6 +1326,112 @@ describe("findImportDuplicates", () => {
   });
 });
 
+/**
+ * Answers the net-worth queries an import or undo makes by their SQL: the account's month-end
+ * balances, its manual entries, whether anything was tracked by a month's end, and the months an
+ * undone import covered. Everything else (inserts, replay, other accounts) returns no rows.
+ */
+function answerNetWorthQueries(answers: {
+  monthEndBalances?: { month: string; balanceAfter: string }[];
+  manualAssets?: string;
+  hasTransactionsByMonthEnd?: boolean;
+  undoneMonths?: string[];
+}) {
+  const transactionClient = {
+    $queryRaw: prismaMock.$queryRaw,
+    account: { update: vi.fn().mockResolvedValue({}) },
+    transaction: {
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+  };
+  prismaMock.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn(transactionClient)
+  );
+  prismaMock.$queryRaw.mockImplementation((sql: unknown) => {
+    const text = String(sql);
+    if (text.includes('"isLinked"')) return Promise.resolve([makeAccountRow()]);
+    if (text.includes("SELECT DISTINCT"))
+      return Promise.resolve((answers.undoneMonths ?? []).map((month) => ({ month })));
+    if (text.includes('"ManualEntry"'))
+      return Promise.resolve([
+        { manualAssets: answers.manualAssets ?? "0", manualLiabilities: "0" },
+      ]);
+    if (text.includes("EXISTS"))
+      return Promise.resolve([{ exists: answers.hasTransactionsByMonthEnd ?? false }]);
+    if (text.includes('"balanceAfter"') && text.includes("DATE_TRUNC"))
+      return Promise.resolve(answers.monthEndBalances ?? []);
+    return Promise.resolve([]);
+  });
+}
+
+/** The values of every snapshot written, as { month, netWorth, totalAssets, manualAssets }. */
+function writtenSnapshots() {
+  return prismaMock.$queryRaw.mock.calls
+    .filter(([sql]) => String(sql).includes('INSERT INTO "NetWorthSnapshot"'))
+    .map(([, , , month, netWorth, totalAssets, , manualAssets]) => ({
+      month,
+      netWorth,
+      totalAssets,
+      manualAssets,
+    }));
+}
+
+/** The months whose snapshot was deleted. */
+function deletedSnapshotMonths() {
+  return prismaMock.$queryRaw.mock.calls
+    .filter(([sql]) => String(sql).includes('DELETE FROM "NetWorthSnapshot"'))
+    .map(([, , month]) => month);
+}
+
+describe("net-worth history after an import", () => {
+  it("includes manual entries in the months an import rewrites", async () => {
+    answerNetWorthQueries({
+      monthEndBalances: [{ month: "2024-01", balanceAfter: "101" }],
+      manualAssets: "5000",
+    });
+
+    await importTransactions("u-1", "a-1", [
+      { type: "DEPOSIT", amount: 1, effectiveAt: new Date("2024-01-11T00:00:00.000Z") },
+    ]);
+
+    expect(writtenSnapshots()).toEqual([
+      { month: "2024-01", netWorth: 5101, totalAssets: 5101, manualAssets: 5000 },
+    ]);
+  });
+
+  it("deletes a month's snapshot when the undone import was all that was tracked by then", async () => {
+    answerNetWorthQueries({ undoneMonths: ["2024-01"], hasTransactionsByMonthEnd: false });
+
+    await undoImportBatch("u-1", "a-1", "b-1");
+
+    expect(deletedSnapshotMonths()).toEqual(["2024-01"]);
+    expect(writtenSnapshots()).toEqual([]);
+  });
+
+  it("recomputes a month the undo emptied from the balance carried into it", async () => {
+    answerNetWorthQueries({
+      undoneMonths: ["2024-03"],
+      hasTransactionsByMonthEnd: true,
+      monthEndBalances: [
+        { month: "2024-04", balanceAfter: "900" },
+        { month: "2024-02", balanceAfter: "250" },
+        { month: "2023-12", balanceAfter: "100" },
+      ],
+    });
+
+    await undoImportBatch("u-1", "a-1", "b-1");
+
+    expect(deletedSnapshotMonths()).toEqual([]);
+    expect(writtenSnapshots()).toContainEqual({
+      month: "2024-03",
+      netWorth: 250,
+      totalAssets: 250,
+      manualAssets: 0,
+    });
+  });
+});
+
 describe("listImportBatches", () => {
   it("returns the recent import summaries for the account", async () => {
     const batch = {
@@ -1369,6 +1475,7 @@ describe("undoImportBatch", () => {
     const updateMany = runUndoTransaction(3);
     prismaMock.$queryRaw
       .mockResolvedValueOnce([makeAccountRow()])
+      .mockResolvedValueOnce([]) // months the import covered
       .mockResolvedValueOnce([]) // balance replay
       .mockResolvedValueOnce([]) // net-worth backfill month rows
       .mockResolvedValueOnce([makeAccountRow({ balance: "0.00" })]);
