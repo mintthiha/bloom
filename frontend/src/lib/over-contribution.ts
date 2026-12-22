@@ -26,21 +26,16 @@ export function evaluateTfsaContribution(args: {
   birthYear: number | null;
   currentYear: number;
   roomUsedElsewhere: number | null;
-  netTfsaContributionsInBloom: number;
+  tfsaRoomUsedInBloom: number;
 }): OverContributionWarning {
-  const {
-    contributionAmount,
-    birthYear,
-    currentYear,
-    roomUsedElsewhere,
-    netTfsaContributionsInBloom,
-  } = args;
+  const { contributionAmount, birthYear, currentYear, roomUsedElsewhere, tfsaRoomUsedInBloom } =
+    args;
   if (birthYear == null || contributionAmount <= 0) return NONE;
 
   const totalRoom = calculateTfsaLifetimeRoom(birthYear, currentYear);
   if (totalRoom <= 0) return NONE;
 
-  const currentUsed = netTfsaContributionsInBloom + (roomUsedElsewhere ?? 0);
+  const currentUsed = tfsaRoomUsedInBloom + (roomUsedElsewhere ?? 0);
   const projectedRemaining = totalRoom - (currentUsed + contributionAmount);
 
   if (projectedRemaining < 0) {
@@ -64,13 +59,13 @@ export function evaluateTfsaContribution(args: {
 export function evaluateRrspContribution(args: {
   contributionAmount: number;
   rrspContributionRoom: number | null;
-  netRrspContributionsInBloom: number;
+  rrspContributionsInBloom: number;
 }): OverContributionWarning {
-  const { contributionAmount, rrspContributionRoom, netRrspContributionsInBloom } = args;
+  const { contributionAmount, rrspContributionRoom, rrspContributionsInBloom } = args;
   if (rrspContributionRoom == null || contributionAmount <= 0) return NONE;
 
   const totalRoom = rrspContributionRoom;
-  const projectedRemaining = totalRoom - (netRrspContributionsInBloom + contributionAmount);
+  const projectedRemaining = totalRoom - (rrspContributionsInBloom + contributionAmount);
 
   if (projectedRemaining < 0) {
     return {
@@ -93,20 +88,15 @@ export function evaluateRrspContribution(args: {
 export function evaluateFhsaContribution(args: {
   contributionAmount: number;
   currentYear: number;
-  netFhsaContributionsThisYear: number;
-  netFhsaContributionsLifetime: number;
+  fhsaContributionsThisYear: number;
+  fhsaContributionsLifetime: number;
 }): OverContributionWarning {
-  const {
-    contributionAmount,
-    currentYear,
-    netFhsaContributionsThisYear,
-    netFhsaContributionsLifetime,
-  } = args;
+  const { contributionAmount, currentYear, fhsaContributionsThisYear, fhsaContributionsLifetime } =
+    args;
   if (contributionAmount <= 0) return NONE;
 
-  const annualRemaining = FHSA_ANNUAL_LIMIT - (netFhsaContributionsThisYear + contributionAmount);
-  const lifetimeRemaining =
-    FHSA_LIFETIME_LIMIT - (netFhsaContributionsLifetime + contributionAmount);
+  const annualRemaining = FHSA_ANNUAL_LIMIT - (fhsaContributionsThisYear + contributionAmount);
+  const lifetimeRemaining = FHSA_LIFETIME_LIMIT - (fhsaContributionsLifetime + contributionAmount);
 
   const severityRank = { none: 0, amber: 1, red: 2 } as const;
 

@@ -213,9 +213,9 @@ A dedicated `/auto-categorize` page pairs an AI suggester with a persistent rule
 
 Each TFSA, RRSP, and FHSA account detail page shows a contribution room panel below the account card:
 
-- **TFSA panel** — estimates lifetime room from birth year (set on profile) using CRA annual limits from 2009 to present. Tracks net Bloom deposits and lets users record contributions made outside the app (`tfsaRoomUsedElsewhere`). Shows remaining room, a progress bar, and a breakdown of tracked vs external contributions.
-- **RRSP panel** — reads the user's CRA deduction limit from their profile (`rrspContributionRoom`). Tracks net Bloom deposits and displays used vs available room as a percentage. Links to the profile to update the deduction limit.
-- **FHSA panel** — tracks both the $8,000 annual limit and the $40,000 lifetime limit. Shows two labeled progress bars, one per limit, for the current calendar year and all time.
+- **TFSA panel** — estimates lifetime room from birth year (set on profile) using CRA annual limits from 2009 to present. Tracks Bloom deposits and lets users record contributions made outside the app (`tfsaRoomUsedElsewhere`). A withdrawal gives its room back on January 1 of the next year, as the CRA does. Shows remaining room, a progress bar, and a breakdown of tracked vs external contributions.
+- **RRSP panel** — reads the user's CRA deduction limit from their profile (`rrspContributionRoom`). Tracks Bloom deposits and displays used vs available room as a percentage. Withdrawals don't give room back. Links to the profile to update the deduction limit.
+- **FHSA panel** — tracks both the $8,000 annual limit and the $40,000 lifetime limit. Shows two labeled progress bars, one per limit, for the current calendar year and all time. Withdrawals don't give room back.
 - All three panels link to the `/learn` page for background on what contribution room means.
 - All calculation logic lives in `frontend/src/lib/contribution-room.ts` and is fully unit-tested.
 
@@ -502,7 +502,7 @@ npm run test:e2e
 - Vitest + Testing Library + jsdom
 - Dashboard and onboarding rendering coverage
 - Account grouping coverage
-- Contribution room calculation coverage (`contribution-room.test.ts`) — TFSA lifetime room, net contribution netting, same-type transfer exclusion, year filtering, FHSA constants
+- Contribution room calculation coverage (`contribution-room.test.ts`) — TFSA lifetime room, when withdrawals give room back, same-type transfer exclusion, year filtering, FHSA constants
 - Over-contribution warning logic coverage (`over-contribution.test.ts`) — red/amber/none severity for TFSA, RRSP, and FHSA; boundary cases; FHSA dual-limit tie-breaking; overage amounts in messages
 - Financial health score coverage (`financial-health-score.test.ts`) — all five sub-scores, their thresholds, and letter-grade boundaries
 - Safe-to-spend coverage (`safe-to-spend.test.ts`) — recurring occurrence expansion, month-end window, and per-day allowance with an injected reference date

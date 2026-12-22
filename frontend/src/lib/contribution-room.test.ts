@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateTfsaLifetimeRoom,
-  calculateNetContributions,
-  calculateNetContributionsForYear,
+  calculateContributions,
+  calculateContributionsForYear,
+  calculateTfsaRoomUsed,
   FHSA_ANNUAL_LIMIT,
   FHSA_LIFETIME_LIMIT,
 } from "./contribution-room";
@@ -58,9 +59,9 @@ describe("calculateTfsaLifetimeRoom", () => {
   });
 });
 
-describe("calculateNetContributions", () => {
+describe("calculateContributions", () => {
   it("returns 0 for an empty transaction list", () => {
-    expect(calculateNetContributions([], ["acc1"])).toBe(0);
+    expect(calculateContributions([], ["acc1"])).toBe(0);
   });
 
   it("sums DEPOSIT positively for accounts in accountIds", () => {
@@ -68,34 +69,29 @@ describe("calculateNetContributions", () => {
       txn({ type: "DEPOSIT", amount: 1000, toAccountId: "acc1" }),
       txn({ type: "DEPOSIT", amount: 500, toAccountId: "acc1" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(1500);
+    expect(calculateContributions(transactions, ["acc1"])).toBe(1500);
   });
 
-  it("sums WITHDRAWAL negatively for accounts in accountIds", () => {
-    const transactions = [txn({ type: "WITHDRAWAL", amount: 300, fromAccountId: "acc1" })];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(-300);
-  });
-
-  it("nets deposits and withdrawals", () => {
+  it("doesn't subtract withdrawals, since RRSP and FHSA withdrawals never restore room", () => {
     const transactions = [
       txn({ type: "DEPOSIT", amount: 5000, toAccountId: "acc1" }),
       txn({ type: "WITHDRAWAL", amount: 1000, fromAccountId: "acc1" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(4000);
+    expect(calculateContributions(transactions, ["acc1"])).toBe(5000);
   });
 
   it("ignores TRANSFER_IN from a same-type account (both in accountIds)", () => {
     const transactions = [
       txn({ type: "TRANSFER_IN", amount: 2000, fromAccountId: "acc1", toAccountId: "acc2" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1", "acc2"])).toBe(0);
+    expect(calculateContributions(transactions, ["acc1", "acc2"])).toBe(0);
   });
 
   it("ignores TRANSFER_OUT to a same-type account (both in accountIds)", () => {
     const transactions = [
       txn({ type: "TRANSFER_OUT", amount: 2000, fromAccountId: "acc1", toAccountId: "acc2" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1", "acc2"])).toBe(0);
+    expect(calculateContributions(transactions, ["acc1", "acc2"])).toBe(0);
   });
 
   it("counts TRANSFER_IN from a different-type account as a contribution", () => {
@@ -103,21 +99,21 @@ describe("calculateNetContributions", () => {
     const transactions = [
       txn({ type: "TRANSFER_IN", amount: 3000, fromAccountId: "chq-1", toAccountId: "acc1" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(3000);
+    expect(calculateContributions(transactions, ["acc1"])).toBe(3000);
   });
 
-  it("counts TRANSFER_OUT to a different-type account as a withdrawal", () => {
-    // TFSA → chequing cross-type outflow
+  it("doesn't subtract TRANSFER_OUT to a different-type account", () => {
+    // RRSP → chequing cross-type outflow
     const transactions = [
       txn({ type: "TRANSFER_OUT", amount: 500, fromAccountId: "acc1", toAccountId: "chq-1" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(-500);
+    expect(calculateContributions(transactions, ["acc1"])).toBe(0);
   });
 
   it("only counts transactions whose account is in accountIds", () => {
     // DEPOSIT to acc2 should not count when accountIds = ["acc1"]
     const transactions = [txn({ type: "DEPOSIT", amount: 999, toAccountId: "acc2" })];
-    expect(calculateNetContributions(transactions, ["acc1"])).toBe(0);
+    expect(calculateContributions(transactions, ["acc1"])).toBe(0);
   });
 
   it("handles multiple accounts in accountIds correctly", () => {
@@ -126,11 +122,11 @@ describe("calculateNetContributions", () => {
       txn({ type: "DEPOSIT", amount: 2000, toAccountId: "acc2" }),
       txn({ type: "WITHDRAWAL", amount: 500, fromAccountId: "acc2" }),
     ];
-    expect(calculateNetContributions(transactions, ["acc1", "acc2"])).toBe(4500);
+    expect(calculateContributions(transactions, ["acc1", "acc2"])).toBe(5000);
   });
 });
 
-describe("calculateNetContributionsForYear", () => {
+describe("calculateContributionsForYear", () => {
   it("only counts transactions that occurred in the specified year", () => {
     const transactions = [
       txn({
@@ -146,7 +142,7 @@ describe("calculateNetContributionsForYear", () => {
         effectiveAt: "2026-01-15T00:00:00.000Z",
       }),
     ];
-    expect(calculateNetContributionsForYear(transactions, ["acc1"], 2026)).toBe(2000);
+    expect(calculateContributionsForYear(transactions, ["acc1"], 2026)).toBe(2000);
   });
 
   it("returns 0 when no transactions fall in the specified year", () => {
@@ -158,7 +154,7 @@ describe("calculateNetContributionsForYear", () => {
         effectiveAt: "2025-12-31T00:00:00.000Z",
       }),
     ];
-    expect(calculateNetContributionsForYear(transactions, ["acc1"], 2026)).toBe(0);
+    expect(calculateContributionsForYear(transactions, ["acc1"], 2026)).toBe(0);
   });
 
   it("applies the same same-type transfer exclusion within the year", () => {
@@ -177,7 +173,67 @@ describe("calculateNetContributionsForYear", () => {
         effectiveAt: "2026-04-01T00:00:00.000Z",
       }),
     ];
-    expect(calculateNetContributionsForYear(transactions, ["acc1", "acc2"], 2026)).toBe(500);
+    expect(calculateContributionsForYear(transactions, ["acc1", "acc2"], 2026)).toBe(500);
+  });
+});
+
+describe("calculateTfsaRoomUsed", () => {
+  const deposit = txn({
+    type: "DEPOSIT",
+    amount: 5000,
+    toAccountId: "acc1",
+    effectiveAt: "2026-02-10T17:00:00.000Z",
+  });
+  const withdrawal = txn({
+    type: "WITHDRAWAL",
+    amount: 2000,
+    fromAccountId: "acc1",
+    effectiveAt: "2026-06-10T17:00:00.000Z",
+  });
+
+  it("keeps the room used by a withdrawal made this year", () => {
+    expect(calculateTfsaRoomUsed([deposit, withdrawal], ["acc1"], 2026)).toBe(5000);
+  });
+
+  it("gives the room back from January 1 of the next year", () => {
+    expect(calculateTfsaRoomUsed([deposit, withdrawal], ["acc1"], 2027)).toBe(3000);
+  });
+
+  it("treats the last and first moments of a year as different years", () => {
+    const onNewYearsEve = {
+      ...withdrawal,
+      effectiveAt: new Date(2025, 11, 31, 23, 59).toISOString(),
+    };
+    const onNewYearsDay = { ...withdrawal, effectiveAt: new Date(2026, 0, 1, 0, 0).toISOString() };
+    expect(calculateTfsaRoomUsed([deposit, onNewYearsEve], ["acc1"], 2026)).toBe(3000);
+    expect(calculateTfsaRoomUsed([deposit, onNewYearsDay], ["acc1"], 2026)).toBe(5000);
+  });
+
+  it("treats a transfer to a different-type account as a withdrawal", () => {
+    const transferOut = txn({
+      type: "TRANSFER_OUT",
+      amount: 2000,
+      fromAccountId: "acc1",
+      toAccountId: "chq-1",
+      effectiveAt: "2026-06-10T17:00:00.000Z",
+    });
+    expect(calculateTfsaRoomUsed([deposit, transferOut], ["acc1"], 2026)).toBe(5000);
+    expect(calculateTfsaRoomUsed([deposit, transferOut], ["acc1"], 2027)).toBe(3000);
+  });
+
+  it("ignores a past year's transfer between two TFSAs", () => {
+    const transfer = { amount: 2000, fromAccountId: "acc1", toAccountId: "acc2" };
+    const transactions = [
+      deposit,
+      txn({ type: "TRANSFER_OUT", ...transfer }),
+      txn({ type: "TRANSFER_IN", ...transfer }),
+    ];
+    expect(calculateTfsaRoomUsed(transactions, ["acc1", "acc2"], 2027)).toBe(5000);
+  });
+
+  it("ignores withdrawals from other accounts", () => {
+    const transactions = [deposit, { ...withdrawal, fromAccountId: "chq-1" }];
+    expect(calculateTfsaRoomUsed(transactions, ["acc1"], 2027)).toBe(5000);
   });
 });
 

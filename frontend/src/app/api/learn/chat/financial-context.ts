@@ -9,7 +9,11 @@ import type {
   SubscriptionSummary,
   Transaction,
 } from "@/lib/api";
-import { calculateNetContributions, calculateTfsaLifetimeRoom } from "@/lib/contribution-room";
+import {
+  calculateContributions,
+  calculateTfsaLifetimeRoom,
+  calculateTfsaRoomUsed,
+} from "@/lib/contribution-room";
 import { formatCurrency } from "@/lib/format";
 import { computeSafeToSpend } from "@/lib/safe-to-spend";
 
@@ -149,11 +153,12 @@ function summarizeTfsaRoom(snapshot: FinancialSnapshot, referenceDate: Date): st
     profile.tfsaBirthYear,
     referenceDate.getFullYear()
   );
-  const netContributions = calculateNetContributions(
+  const bloomUsed = calculateTfsaRoomUsed(
     registeredTransactions.TFSA ?? [],
-    tfsaAccountIds
+    tfsaAccountIds,
+    referenceDate.getFullYear()
   );
-  const totalUsed = netContributions + (profile.tfsaRoomUsedElsewhere ?? 0);
+  const totalUsed = bloomUsed + (profile.tfsaRoomUsedElsewhere ?? 0);
   const remaining = lifetimeRoom - totalUsed;
   return (
     `TFSA room — about ${formatCurrency(totalUsed)} used of ${formatCurrency(lifetimeRoom)} ` +
@@ -169,14 +174,11 @@ function summarizeRrspRoom(snapshot: FinancialSnapshot): string | null {
   const rrspAccountIds = accounts
     .filter((account) => account.accountType === "RRSP")
     .map((account) => account.id);
-  const netContributions = calculateNetContributions(
-    registeredTransactions.RRSP ?? [],
-    rrspAccountIds
-  );
-  const remaining = profile.rrspContributionRoom - netContributions;
+  const contributions = calculateContributions(registeredTransactions.RRSP ?? [], rrspAccountIds);
+  const remaining = profile.rrspContributionRoom - contributions;
   return (
     `RRSP room — deduction limit ${formatCurrency(profile.rrspContributionRoom)}, about ` +
-    `${formatCurrency(netContributions)} contributed in Bloom, roughly ` +
+    `${formatCurrency(contributions)} contributed in Bloom, roughly ` +
     `${formatCurrency(remaining)} remaining.`
   );
 }

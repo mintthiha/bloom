@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Profile, Transaction } from "@/lib/api";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { ACCOUNT_TYPE_META } from "@/lib/constants/account";
-import { calculateNetContributions } from "@/lib/contribution-room";
+import { calculateContributions } from "@/lib/contribution-room";
 import { formatCurrency } from "@/lib/format";
 import { toProgressScale } from "@/lib/progress-scale";
 
@@ -45,12 +45,12 @@ export function RrspRoomPanel({ transactions, accountIds, profile }: RrspRoomPan
   const accentColor = ACCOUNT_TYPE_META.RRSP.color;
 
   const deductionLimit = profile?.rrspContributionRoom ?? null;
-  const netContributions = calculateNetContributions(transactions, accountIds);
+  const contributions = calculateContributions(transactions, accountIds);
   const pctUsed =
     deductionLimit != null && deductionLimit > 0
-      ? Math.round((netContributions / deductionLimit) * 100)
+      ? Math.round((contributions / deductionLimit) * 100)
       : null;
-  const isOverContributed = deductionLimit != null && netContributions > deductionLimit;
+  const isOverContributed = deductionLimit != null && contributions > deductionLimit;
 
   return (
     <CollapsibleCard
@@ -84,14 +84,14 @@ export function RrspRoomPanel({ transactions, accountIds, profile }: RrspRoomPan
           )}
           <div>
             <p style={{ fontSize: "22px", fontWeight: 800, letterSpacing: "-0.4px" }}>
-              {formatCurrency(netContributions)}{" "}
+              {formatCurrency(contributions)}{" "}
               <span style={{ fontSize: "14px", fontWeight: 500, color: "var(--text-secondary)" }}>
                 of {formatCurrency(deductionLimit)} used ({pctUsed}%)
               </span>
             </p>
           </div>
 
-          <RoomProgressBar used={netContributions} total={deductionLimit} color={accentColor} />
+          <RoomProgressBar used={contributions} total={deductionLimit} color={accentColor} />
 
           <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
             <Link href="/profile" style={{ color: accentColor }}>

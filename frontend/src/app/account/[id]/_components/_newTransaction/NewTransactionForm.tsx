@@ -23,8 +23,9 @@ import { inputStyle } from "@/lib/styles/input";
 import { useCategories } from "@/hooks/useCategories";
 import { ensureCustomCategoryExists } from "@/lib/ensure-custom-category";
 import {
-  calculateNetContributions,
-  calculateNetContributionsForYear,
+  calculateContributions,
+  calculateContributionsForYear,
+  calculateTfsaRoomUsed,
 } from "@/lib/contribution-room";
 import {
   evaluateTfsaContribution,
@@ -84,15 +85,6 @@ export function NewTransactionForm({
   const currentYear = new Date().getFullYear();
   const isRegisteredType = REGISTERED_ACCOUNT_TYPES.has(account.accountType);
 
-  // Net contributions across all same-type accounts, used for warning calculations
-  const netContributionsForType = isRegisteredType
-    ? calculateNetContributions(transactionsForType, sameTypeAccountIds)
-    : 0;
-  const netFhsaContributionsThisYear =
-    account.accountType === "FHSA"
-      ? calculateNetContributionsForYear(transactionsForType, sameTypeAccountIds, currentYear)
-      : 0;
-
   /** Computes the inline over-contribution warning for the current deposit amount. Returns null when not applicable. */
   function computeOverContributionWarning(): OverContributionWarning | null {
     if (op !== "deposit" || !isRegisteredType) return null;
@@ -103,22 +95,30 @@ export function NewTransactionForm({
         birthYear: profile?.tfsaBirthYear ?? null,
         currentYear,
         roomUsedElsewhere: profile?.tfsaRoomUsedElsewhere ?? null,
-        netTfsaContributionsInBloom: netContributionsForType,
+        tfsaRoomUsedInBloom: calculateTfsaRoomUsed(
+          transactionsForType,
+          sameTypeAccountIds,
+          currentYear
+        ),
       });
     }
     if (account.accountType === "RRSP") {
       return evaluateRrspContribution({
         contributionAmount: amtValue,
         rrspContributionRoom: profile?.rrspContributionRoom ?? null,
-        netRrspContributionsInBloom: netContributionsForType,
+        rrspContributionsInBloom: calculateContributions(transactionsForType, sameTypeAccountIds),
       });
     }
     if (account.accountType === "FHSA") {
       return evaluateFhsaContribution({
         contributionAmount: amtValue,
         currentYear,
-        netFhsaContributionsThisYear: netFhsaContributionsThisYear,
-        netFhsaContributionsLifetime: netContributionsForType,
+        fhsaContributionsThisYear: calculateContributionsForYear(
+          transactionsForType,
+          sameTypeAccountIds,
+          currentYear
+        ),
+        fhsaContributionsLifetime: calculateContributions(transactionsForType, sameTypeAccountIds),
       });
     }
     return null;

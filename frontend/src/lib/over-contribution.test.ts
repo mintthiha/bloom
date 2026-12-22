@@ -16,7 +16,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: null,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 0,
+      tfsaRoomUsedInBloom: 0,
     });
     expect(result.severity).toBe("none");
   });
@@ -27,7 +27,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 100_000,
+      tfsaRoomUsedInBloom: 100_000,
     });
     expect(result.severity).toBe("none");
   });
@@ -38,19 +38,19 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 100_000,
+      tfsaRoomUsedInBloom: 100_000,
     });
     expect(result.severity).toBe("none");
   });
 
-  it("returns 'red' when the contribution would push net contributions over total room", () => {
+  it("returns 'red' when the contribution would push the room used over total room", () => {
     // projectedRemaining = 109000 - (108000 + 5000) = -4000
     const result = evaluateTfsaContribution({
       contributionAmount: 5000,
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 108_000,
+      tfsaRoomUsedInBloom: 108_000,
     });
     expect(result.severity).toBe("red");
   });
@@ -63,7 +63,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 98_190,
+      tfsaRoomUsedInBloom: 98_190,
     });
     expect(result.severity).toBe("amber");
     // 9810 < 10% of 109000 = 10900 → amber; 9810 >= 0 → not red
@@ -76,7 +76,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 88_000,
+      tfsaRoomUsedInBloom: 88_000,
     });
     expect(result.severity).toBe("none");
   });
@@ -89,7 +89,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: 10_000,
-      netTfsaContributionsInBloom: 100_000,
+      tfsaRoomUsedInBloom: 100_000,
     });
     expect(result.severity).toBe("red");
   });
@@ -101,7 +101,7 @@ describe("evaluateTfsaContribution", () => {
       birthYear: 1980,
       currentYear: 2026,
       roomUsedElsewhere: null,
-      netTfsaContributionsInBloom: 108_000,
+      tfsaRoomUsedInBloom: 108_000,
     });
     expect(result.severity).toBe("red");
     // formatCurrency(4000) in en-CA locale = "$4,000.00"
@@ -118,7 +118,7 @@ describe("evaluateRrspContribution", () => {
     const result = evaluateRrspContribution({
       contributionAmount: 5000,
       rrspContributionRoom: null,
-      netRrspContributionsInBloom: 0,
+      rrspContributionsInBloom: 0,
     });
     expect(result.severity).toBe("none");
   });
@@ -128,7 +128,7 @@ describe("evaluateRrspContribution", () => {
     const result = evaluateRrspContribution({
       contributionAmount: 600,
       rrspContributionRoom: 10_000,
-      netRrspContributionsInBloom: 9_500,
+      rrspContributionsInBloom: 9_500,
     });
     expect(result.severity).toBe("red");
   });
@@ -138,7 +138,7 @@ describe("evaluateRrspContribution", () => {
     const result = evaluateRrspContribution({
       contributionAmount: 500,
       rrspContributionRoom: 10_000,
-      netRrspContributionsInBloom: 9_100,
+      rrspContributionsInBloom: 9_100,
     });
     expect(result.severity).toBe("amber");
   });
@@ -148,7 +148,7 @@ describe("evaluateRrspContribution", () => {
     const result = evaluateRrspContribution({
       contributionAmount: 500,
       rrspContributionRoom: 10_000,
-      netRrspContributionsInBloom: 0,
+      rrspContributionsInBloom: 0,
     });
     expect(result.severity).toBe("none");
   });
@@ -157,7 +157,7 @@ describe("evaluateRrspContribution", () => {
     const result = evaluateRrspContribution({
       contributionAmount: 0,
       rrspContributionRoom: 10_000,
-      netRrspContributionsInBloom: 9_900,
+      rrspContributionsInBloom: 9_900,
     });
     expect(result.severity).toBe("none");
   });
@@ -170,8 +170,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 5000,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 4_000,
-      netFhsaContributionsLifetime: 4_000,
+      fhsaContributionsThisYear: 4_000,
+      fhsaContributionsLifetime: 4_000,
     });
     expect(result.severity).toBe("red");
     expect(result.message).toContain("$8,000");
@@ -184,8 +184,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 2000,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 0,
-      netFhsaContributionsLifetime: 39_000,
+      fhsaContributionsThisYear: 0,
+      fhsaContributionsLifetime: 39_000,
     });
     expect(result.severity).toBe("red");
     expect(result.message).toContain("$40,000");
@@ -199,8 +199,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 5000,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 4_500,
-      netFhsaContributionsLifetime: 36_000,
+      fhsaContributionsThisYear: 4_500,
+      fhsaContributionsLifetime: 36_000,
     });
     expect(result.severity).toBe("red");
     expect(result.message).toContain("$8,000");
@@ -213,8 +213,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 500,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 7_200,
-      netFhsaContributionsLifetime: 7_200,
+      fhsaContributionsThisYear: 7_200,
+      fhsaContributionsLifetime: 7_200,
     });
     expect(result.severity).toBe("amber");
     expect(result.message).toContain("annual");
@@ -226,8 +226,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 500,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 0,
-      netFhsaContributionsLifetime: 36_000,
+      fhsaContributionsThisYear: 0,
+      fhsaContributionsLifetime: 36_000,
     });
     expect(result.severity).toBe("amber");
     expect(result.message).toContain("lifetime");
@@ -237,8 +237,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 500,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 0,
-      netFhsaContributionsLifetime: 0,
+      fhsaContributionsThisYear: 0,
+      fhsaContributionsLifetime: 0,
     });
     expect(result.severity).toBe("none");
   });
@@ -247,8 +247,8 @@ describe("evaluateFhsaContribution", () => {
     const result = evaluateFhsaContribution({
       contributionAmount: 0,
       currentYear: 2026,
-      netFhsaContributionsThisYear: 7_999,
-      netFhsaContributionsLifetime: 39_999,
+      fhsaContributionsThisYear: 7_999,
+      fhsaContributionsLifetime: 39_999,
     });
     expect(result.severity).toBe("none");
   });

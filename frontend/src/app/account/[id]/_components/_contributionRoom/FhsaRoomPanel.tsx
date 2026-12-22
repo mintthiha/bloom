@@ -6,8 +6,8 @@ import { ACCOUNT_TYPE_META } from "@/lib/constants/account";
 import {
   FHSA_ANNUAL_LIMIT,
   FHSA_LIFETIME_LIMIT,
-  calculateNetContributions,
-  calculateNetContributionsForYear,
+  calculateContributions,
+  calculateContributionsForYear,
 } from "@/lib/contribution-room";
 import { formatCurrency } from "@/lib/format";
 import { toProgressScale } from "@/lib/progress-scale";
@@ -68,8 +68,8 @@ export function FhsaRoomPanel({ transactions, accountIds }: FhsaRoomPanelProps) 
   const accentColor = ACCOUNT_TYPE_META.FHSA.color;
   const currentYear = new Date().getFullYear();
 
-  const annualUsed = calculateNetContributionsForYear(transactions, accountIds, currentYear);
-  const lifetimeUsed = calculateNetContributions(transactions, accountIds);
+  const annualUsed = calculateContributionsForYear(transactions, accountIds, currentYear);
+  const lifetimeUsed = calculateContributions(transactions, accountIds);
   const isAnnualOver = annualUsed > FHSA_ANNUAL_LIMIT;
   const isLifetimeOver = lifetimeUsed > FHSA_LIFETIME_LIMIT;
 

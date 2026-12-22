@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Profile, Transaction } from "@/lib/api";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { ACCOUNT_TYPE_META } from "@/lib/constants/account";
-import { calculateTfsaLifetimeRoom, calculateNetContributions } from "@/lib/contribution-room";
+import { calculateTfsaLifetimeRoom, calculateTfsaRoomUsed } from "@/lib/contribution-room";
 import { formatCurrency } from "@/lib/format";
 import { toProgressScale } from "@/lib/progress-scale";
 
@@ -60,9 +60,9 @@ export function TfsaRoomPanel({ transactions, accountIds, profile }: TfsaRoomPan
       ? calculateTfsaLifetimeRoom(profile.tfsaBirthYear, currentYear)
       : null;
 
-  const netContributions = calculateNetContributions(transactions, accountIds);
+  const bloomUsed = calculateTfsaRoomUsed(transactions, accountIds, currentYear);
   const externalUsed = profile?.tfsaRoomUsedElsewhere ?? 0;
-  const totalUsed = netContributions + externalUsed;
+  const totalUsed = bloomUsed + externalUsed;
   const roomRemaining = lifetimeRoom != null ? lifetimeRoom - totalUsed : null;
   const isOverContributed = roomRemaining != null && roomRemaining < 0;
 
@@ -80,9 +80,9 @@ export function TfsaRoomPanel({ transactions, accountIds, profile }: TfsaRoomPan
               Enter your birth year on your profile to estimate your TFSA room →
             </Link>
           </p>
-          {netContributions !== 0 && (
+          {bloomUsed !== 0 && (
             <p style={{ fontSize: "13px", color: "var(--text-muted)" }}>
-              Bloom has tracked {formatCurrency(netContributions)} in net TFSA deposits so far.
+              Bloom has tracked {formatCurrency(bloomUsed)} of TFSA room used so far.
             </p>
           )}
         </div>
@@ -129,7 +129,9 @@ export function TfsaRoomPanel({ transactions, accountIds, profile }: TfsaRoomPan
               gap: "4px",
             }}
           >
-            <span>Bloom deposits (net): {formatCurrency(netContributions)}</span>
+            <span>
+              Bloom deposits, less withdrawals from past years: {formatCurrency(bloomUsed)}
+            </span>
             {externalUsed > 0 && (
               <span>
                 Contributions outside Bloom:{" "}

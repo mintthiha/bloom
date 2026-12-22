@@ -52,52 +52,25 @@ export function calculateTfsaLifetimeRoom(birthYear: number, currentYear: number
 }
 
 /**
- * Net contributions to a list of accounts of a given type in Bloom: deposits minus withdrawals.
- * Transfers between accounts of the same type (both in accountIds) are excluded so they
- * don't inflate or deflate the contribution total.
+ * Total contributed to a list of same-type accounts: deposits plus transfers in from other account
+ * types. Transfers between the listed accounts don't count. Withdrawals aren't subtracted, because
+ * the CRA never gives RRSP or FHSA room back; for a TFSA, use calculateTfsaRoomUsed.
  */
-export function calculateNetContributions(
-  transactions: Transaction[],
-  accountIds: string[]
-): number {
+export function calculateContributions(transactions: Transaction[], accountIds: string[]): number {
   const accountIdSet = new Set(accountIds);
-  let net = 0;
+  let total = 0;
   for (const txn of transactions) {
-    if (txn.type === "DEPOSIT") {
-      if (txn.toAccountId && accountIdSet.has(txn.toAccountId)) {
-        net += txn.amount;
-      }
-    } else if (txn.type === "WITHDRAWAL") {
-      if (txn.fromAccountId && accountIdSet.has(txn.fromAccountId)) {
-        net -= txn.amount;
-      }
-    } else if (txn.type === "TRANSFER_IN") {
-      // Count cross-type inflows only; same-type transfers cancel out
-      if (
-        txn.toAccountId &&
-        accountIdSet.has(txn.toAccountId) &&
-        (!txn.fromAccountId || !accountIdSet.has(txn.fromAccountId))
-      ) {
-        net += txn.amount;
-      }
-    } else if (txn.type === "TRANSFER_OUT") {
-      // Count cross-type outflows only; same-type transfers cancel out
-      if (
-        txn.fromAccountId &&
-        accountIdSet.has(txn.fromAccountId) &&
-        (!txn.toAccountId || !accountIdSet.has(txn.toAccountId))
-      ) {
-        net -= txn.amount;
-      }
-    }
+    if (txn.type !== "DEPOSIT" && txn.type !== "TRANSFER_IN") continue;
+    if (!txn.toAccountId || !accountIdSet.has(txn.toAccountId)) continue;
+    const isSameTypeTransfer =
+      txn.type === "TRANSFER_IN" && !!txn.fromAccountId && accountIdSet.has(txn.fromAccountId);
+    if (!isSameTypeTransfer) total += txn.amount;
   }
-  return net;
+  return total;
 }
 
-/**
- * Same as calculateNetContributions but restricted to transactions that occurred in a specific calendar year.
- */
-export function calculateNetContributionsForYear(
+/** Same as calculateContributions, but only for transactions in one calendar year. */
+export function calculateContributionsForYear(
   transactions: Transaction[],
   accountIds: string[],
   year: number
@@ -105,5 +78,39 @@ export function calculateNetContributionsForYear(
   const yearTransactions = transactions.filter(
     (txn) => new Date(txn.effectiveAt).getFullYear() === year
   );
-  return calculateNetContributions(yearTransactions, accountIds);
+  return calculateContributions(yearTransactions, accountIds);
+}
+
+/** Total taken out of a list of same-type accounts before the given year, by withdrawal or transfer. */
+function calculateWithdrawalsBeforeYear(
+  transactions: Transaction[],
+  accountIds: string[],
+  year: number
+): number {
+  const accountIdSet = new Set(accountIds);
+  let total = 0;
+  for (const txn of transactions) {
+    if (txn.type !== "WITHDRAWAL" && txn.type !== "TRANSFER_OUT") continue;
+    if (!txn.fromAccountId || !accountIdSet.has(txn.fromAccountId)) continue;
+    if (new Date(txn.effectiveAt).getFullYear() >= year) continue;
+    const isSameTypeTransfer =
+      txn.type === "TRANSFER_OUT" && !!txn.toAccountId && accountIdSet.has(txn.toAccountId);
+    if (!isSameTypeTransfer) total += txn.amount;
+  }
+  return total;
+}
+
+/**
+ * TFSA room used by a person's TFSAs in Bloom: contributions minus withdrawals from past years. The
+ * CRA gives a withdrawal's room back on January 1 of the next year, so this year's still count.
+ */
+export function calculateTfsaRoomUsed(
+  transactions: Transaction[],
+  accountIds: string[],
+  currentYear: number
+): number {
+  return (
+    calculateContributions(transactions, accountIds) -
+    calculateWithdrawalsBeforeYear(transactions, accountIds, currentYear)
+  );
 }

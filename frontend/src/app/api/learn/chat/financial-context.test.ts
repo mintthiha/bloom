@@ -269,11 +269,41 @@ describe("buildFinancialContext", () => {
       REFERENCE_DATE
     );
     const lifetimeRoom = calculateTfsaLifetimeRoom(2000, 2026);
-    // net contributions 3000 + external 1000 = 4000 used
+    // Bloom contributions 3000 + external 1000 = 4000 used
     expect(context).toContain(
       `about ${formatCurrency(4000)} used of ${formatCurrency(lifetimeRoom)}`
     );
     expect(context).toContain(`roughly ${formatCurrency(lifetimeRoom - 4000)} remaining`);
+  });
+
+  it("only gives TFSA room back for withdrawals made in a past year", () => {
+    /** Builds the context after a $3,000 deposit and a $1,000 withdrawal on the given date. */
+    const buildContextWithWithdrawal = (withdrawnAt: string) =>
+      buildFinancialContext(
+        makeSnapshot({
+          accounts: [makeAccount({ id: "tfsa-1", accountType: "TFSA", balance: 2000 })],
+          profile: makeProfile({ tfsaBirthYear: 2000 }),
+          registeredTransactions: {
+            TFSA: [
+              makeDeposit("tfsa-1", 3000),
+              {
+                ...makeDeposit("tfsa-1", 1000),
+                type: "WITHDRAWAL",
+                fromAccountId: "tfsa-1",
+                toAccountId: null,
+                effectiveAt: withdrawnAt,
+              },
+            ],
+          },
+        }),
+        REFERENCE_DATE
+      );
+    expect(buildContextWithWithdrawal("2026-01-15T17:00:00.000Z")).toContain(
+      `about ${formatCurrency(3000)} used`
+    );
+    expect(buildContextWithWithdrawal("2025-06-15T17:00:00.000Z")).toContain(
+      `about ${formatCurrency(2000)} used`
+    );
   });
 
   it("omits TFSA and RRSP room lines when the profile lacks the inputs", () => {

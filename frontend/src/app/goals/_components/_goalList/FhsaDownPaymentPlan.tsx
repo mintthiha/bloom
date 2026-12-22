@@ -3,10 +3,7 @@
 import { useEffect, useState } from "react";
 import { House } from "lucide-react";
 import { api, SavingsGoal } from "@/lib/api";
-import {
-  calculateNetContributions,
-  calculateNetContributionsForYear,
-} from "@/lib/contribution-room";
+import { calculateContributions, calculateContributionsForYear } from "@/lib/contribution-room";
 import { formatCurrency } from "@/lib/format";
 import { buildDownPaymentPlan, describeDownPaymentPlan, fitsInFhsa } from "./down-payment-plan";
 
@@ -29,7 +26,7 @@ function formatPlanAmount(amount: number): string {
 }
 
 /**
- * Loads net contributions across every FHSA the user has (the limits are per person, not per
+ * Loads contributions across every FHSA the user has (the limits are per person, not per
  * account), this calendar year and all-time.
  */
 async function loadFhsaContributions(currentYear: number): Promise<FhsaContributions> {
@@ -40,8 +37,8 @@ async function loadFhsaContributions(currentYear: number): Promise<FhsaContribut
   const transactionLists = await Promise.all(fhsaAccountIds.map((id) => api.getTransactions(id)));
   const transactions = transactionLists.flat();
   return {
-    thisYear: calculateNetContributionsForYear(transactions, fhsaAccountIds, currentYear),
-    lifetime: calculateNetContributions(transactions, fhsaAccountIds),
+    thisYear: calculateContributionsForYear(transactions, fhsaAccountIds, currentYear),
+    lifetime: calculateContributions(transactions, fhsaAccountIds),
   };
 }
 
